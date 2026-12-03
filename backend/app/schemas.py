@@ -1,0 +1,34 @@
+"""Pydantic models: validation for the "Report a schedule error" form."""
+from datetime import date
+from typing import Optional
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+class ReportIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    group: str = Field(min_length=2, max_length=60, examples=["Infor. 1st 3sem Cw1S"])
+    lesson_date: date = Field(examples=["2026-12-07"])
+    subject: str = Field(min_length=2, max_length=200, examples=["Bazy danych"])
+    message: str = Field(min_length=10, max_length=1000, examples=["Zajęcia odbywają się w sali C-3, nie B-101."])
+    email: Optional[str] = Field(
+        default=None,
+        max_length=120,
+        pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$",
+        examples=["student@example.com"],
+    )
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def empty_email_to_none(cls, v):
+        # Treat empty form input as no email address
+        if isinstance(v, str) and not v.strip():
+            return None
+        return v
+
+
+class ReportOut(BaseModel):
+    id: int
+    created_at: str
+    status: str = "received"

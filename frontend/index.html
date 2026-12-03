@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Plan zajęć – portal studenta</title>
+  <meta name="description" content="Plan zajęć na dwa tygodnie do przodu, aktualności i formularz zgłaszania błędów w planie.">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <a class="skip" href="#content">Przejdź do treści</a>
+
+  <header class="site-header">
+    <p class="brand">Plan zajęć</p>
+    <nav aria-label="Główna nawigacja">
+      <ul class="nav">
+        <li><a href="#plan">Plan</a></li>
+        <li><a href="#aktualnosci">Aktualności</a></li>
+        <li><a href="#zglos">Zgłoś błąd</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main id="content">
+    <section id="plan" aria-labelledby="plan-h">
+      <h1 id="plan-h">Najbliższe dwa tygodnie</h1>
+      <form class="group-picker" action="#plan">
+        <label for="group">Grupa</label>
+        <select id="group" name="group">
+          <option>Infor. 1st 3sem Cw1S</option>
+          <option>Infor. 1st 3sem Cw2S</option>
+        </select>
+        <button type="submit">Pokaż plan</button>
+      </form>
+      <p class="note">Dane przykładowe. Plan będzie pobierany z API w kolejnym etapie.</p>
+      <div class="days">
+        <article class="day">
+          <h3><time datetime="2026-12-07"><span class="weekday">Poniedziałek</span>7 grudnia</time></h3>
+          <ul class="lessons">
+            <li><span class="hours">08:00–09:30</span><span class="what">Tworzenie stron WWW oraz systemy CMS</span><span class="room">B-101</span></li>
+            <li><span class="hours">09:45–11:15</span><span class="what">Programowanie obiektowe</span><span class="room">A-12</span></li>
+          </ul>
+        </article>
+        <article class="day">
+          <h3><time datetime="2026-12-08"><span class="weekday">Wtorek</span>8 grudnia</time></h3>
+          <ul class="lessons">
+            <li><span class="hours">12:00–13:30</span><span class="what">Bazy danych</span><span class="room">C-3</span></li>
+          </ul>
+        </article>
+        <article class="day">
+          <h3><time datetime="2026-12-10"><span class="weekday">Czwartek</span>10 grudnia</time></h3>
+          <ul class="lessons">
+            <li><span class="hours">10:00–11:30</span><span class="what">Systemy operacyjne</span><span class="room">B-204</span></li>
+            <li><span class="hours">12:00–13:30</span><span class="what">Angielski</span><span class="room">D-1</span></li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <section id="aktualnosci" aria-labelledby="news-h">
+      <h2 id="news-h">Aktualności</h2>
+      <p class="note">Przykładowe wpisy. Docelowo pobierane z Ghost Content API.</p>
+      <ul class="posts">
+        <li><h3>[PLACEHOLDER] Tytuł wpisu</h3><p>Krótki opis wpisu pobrany z CMS.</p></li>
+        <li><h3>Jak korzystać z portalu</h3><p>Instrukcja dla studentów, redagowana w Ghost.</p></li>
+        <li><h3>Zmiany w planie</h3><p>Informacje o odwołanych i przeniesionych zajęciach.</p></li>
+      </ul>
+    </section>
+
+    <section id="zglos" aria-labelledby="report-h">
+      <h2 id="report-h">Zgłoś błąd w planie</h2>
+      <p class="note">Formularz zostanie połączony z API (FastAPI) w etapie 3.</p>
+      <form class="report" action="#zglos" method="post">
+        <div class="field">
+          <label for="r-group">Grupa</label>
+          <input id="r-group" name="group" type="text" required minlength="2" maxlength="60">
+        </div>
+        <div class="field">
+          <label for="r-date">Data zajęć</label>
+          <input id="r-date" name="lesson_date" type="date" required>
+        </div>
+        <div class="field">
+          <label for="r-subject">Przedmiot</label>
+          <input id="r-subject" name="subject" type="text" required minlength="2" maxlength="200">
+        </div>
+        <div class="field">
+          <label for="r-email">E-mail (opcjonalnie)</label>
+          <input id="r-email" name="email" type="email" maxlength="120">
+        </div>
+        <div class="field wide">
+          <label for="r-message">Opis błędu</label>
+          <textarea id="r-message" name="message" rows="4" required minlength="10" maxlength="1000"></textarea>
+        </div>
+        <div class="field actions">
+          <button type="submit" disabled>Wyślij zgłoszenie</button>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>Projekt zaliczeniowy: Tworzenie stron WWW oraz systemy CMS, 2026/2027.</p>
+  </footer>
+</body>
+</html>
