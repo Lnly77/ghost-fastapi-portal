@@ -1,4 +1,4 @@
-"""SQLite database layer using the standard library. Queries are parameterized to prevent SQL injection."""
+"""SQLite database layer using the standard library and parameterized queries."""
 import sqlite3
 from contextlib import closing
 from datetime import datetime, timezone
@@ -55,3 +55,26 @@ def insert_report(data: dict, path: str | None = None) -> tuple[int, str]:
 def count_reports(path: str | None = None) -> int:
     with closing(_connect(path)) as conn:
         return conn.execute("SELECT COUNT(*) FROM reports").fetchone()[0]
+
+
+def list_reports(limit: int, offset: int, path: str | None = None) -> tuple[list[dict], int]:
+    """Return a page of reports and the total count, newest first, without email addresses."""
+    with closing(_connect(path)) as conn:
+        total = conn.execute("SELECT COUNT(*) FROM reports").fetchone()[0]
+        rows = conn.execute(
+            "SELECT id, group_name, lesson_date, subject, message, created_at "
+            "FROM reports ORDER BY id DESC LIMIT ? OFFSET ?",
+            (limit, offset),
+        ).fetchall()
+    items = [
+        {
+            "id": r["id"],
+            "group": r["group_name"],
+            "lesson_date": r["lesson_date"],
+            "subject": r["subject"],
+            "message": r["message"],
+            "created_at": r["created_at"],
+        }
+        for r in rows
+    ]
+    return items, total
