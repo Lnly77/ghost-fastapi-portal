@@ -1,4 +1,4 @@
-"""Pydantic models: validation for the "Report a schedule error" form."""
+"""Pydantic models for validating schedule error report form data."""
 from datetime import date
 from typing import Optional
 
@@ -22,7 +22,7 @@ class ReportIn(BaseModel):
     @field_validator("email", mode="before")
     @classmethod
     def empty_email_to_none(cls, v):
-        # Treat empty form input as no email address
+        # Treat an empty form value as no email address.
         if isinstance(v, str) and not v.strip():
             return None
         return v
@@ -32,3 +32,20 @@ class ReportOut(BaseModel):
     id: int
     created_at: str
     status: str = "received"
+
+
+class ReportItem(BaseModel):
+    """A public report entry without an email address."""
+    id: int
+    group: str
+    lesson_date: date
+    subject: str
+    message: str
+    created_at: str
+
+
+class ReportPage(BaseModel):
+    items: list[ReportItem]
+    total: int
+    limit: int
+    offset: int

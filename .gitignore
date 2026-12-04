@@ -1,4 +1,4 @@
-# secrets and local configuration
+# Secrets and local configuration
 .env
 *.env.local
 
@@ -8,11 +8,11 @@ __pycache__/
 .venv/
 .pytest_cache/
 
-# local data
+# Local data
 data/
 *.db
 
-# editors / system
+# Editors and operating systems
 .vscode/
 .idea/
 .DS_Store

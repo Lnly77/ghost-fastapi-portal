@@ -1,4 +1,4 @@
-"""Configuration loaded from environment variables when needed for convenient testing."""
+"""Configuration loaded from environment variables when needed, making tests easier."""
 import os
 
 

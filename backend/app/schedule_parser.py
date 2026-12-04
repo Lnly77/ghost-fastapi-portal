@@ -1,7 +1,5 @@
-"""
-Python port of CsvScheduleParser.kt (same logic: windows-1250 / UTF-8,
-delimiter ';', line "Data Zajec: YYYY.MM.DD ...", and time in columns 1-2).
-"""
+"""Python port of CsvScheduleParser.kt (same logic: windows-1250 / UTF-8,
+semicolon delimiter, "Data Zajec: YYYY.MM.DD ..." line, and times in columns 1-2)."""
 from __future__ import annotations
 
 import csv
@@ -22,11 +20,11 @@ class Lesson:
     time_from: time
     time_to: time
     duration: str   # "1h00m" as in the CSV
-    group: str      # can contain multiple comma-separated groups
+    group: str      # May contain multiple comma-separated groups
     subject: str
     room: str
-    credit: str     # "Credit type"
-    notes: str      # "Notes"
+    credit: str     # Assessment format from the CSV
+    notes: str      # Notes from the CSV
 
     @property
     def group_tokens(self) -> list[str]:
@@ -95,7 +93,7 @@ def parse(csv_text: str) -> list[Lesson]:
                 current_date = None
             continue
 
-        # Lesson line: time in columns 1-2 (or 0-1 when no leading empty column)
+        # Lesson row: times in columns 1-2 (or 0-1 without a leading empty column)
         data_start = -1
         if len(row) >= 3 and TIME_RE.match(_clean(row[1])) and TIME_RE.match(_clean(row[2])):
             data_start = 1
