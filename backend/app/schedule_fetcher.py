@@ -20,13 +20,23 @@ class FetchError(Exception):
     """The schedule could not be downloaded."""
 
 
+class ScheduleNotFound(FetchError):
+    """The site says this schedule does not exist (no point in retrying with a browser)."""
+
+
+_LINK_RE = re.compile(r"^(?:https?://)?harmonogramy\.ideis\.pl/\S*?([0-9]+)/?(?:[?#]\S*)?$", re.I | re.A)
+MAX_ID_DIGITS = 10
+
+
 def parse_schedule_id(text: str) -> int | None:
-    """Accept a full schedule link or a bare numeric id."""
+    """Accept a bare numeric id or a link on harmonogramy.ideis.pl; anything else gives None."""
     text = text.strip()
-    if text.isdigit():
-        return int(text)
-    match = re.search(r"(\d+)\s*(?:[/?].*)?$", text)
-    return int(match.group(1)) if match else None
+    if re.fullmatch(r"[0-9]+", text):
+        digits = text
+    else:
+        match = _LINK_RE.match(text)
+        digits = match.group(1) if match else ""
+    return int(digits) if digits and len(digits) <= MAX_ID_DIGITS else None
 
 
 def page_url(schedule_id: int) -> str:
@@ -61,6 +71,8 @@ def fetch_plain(schedule_id: int, period: str = "semester") -> str:
     try:
         page = session.get(page_url(schedule_id), timeout=HTTP_TIMEOUT)
         log.info("page: HTTP %s, cookies=%s", page.status_code, list(session.cookies.keys()))
+        if page.status_code == 404:
+            raise ScheduleNotFound("Schedule not found (HTTP 404)")
         if page.status_code != 200:
             raise FetchError(f"Schedule page returned HTTP {page.status_code}")
 
@@ -167,6 +179,8 @@ def fetch_csv(schedule_id: int, period: str = "semester", method: str = "auto") 
         if parse(text):
             return text
         log.info("plain HTTP returned no lessons, falling back to the browser")
+    except ScheduleNotFound:
+        raise
     except FetchError as exc:
         log.info("plain HTTP failed (%s), falling back to the browser", exc)
     return fetch_browser(schedule_id, period)

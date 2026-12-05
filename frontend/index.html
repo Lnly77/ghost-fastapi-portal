@@ -27,8 +27,10 @@
     <section class="hero">
       <div class="wrap">
         <h1>Plan zajęć na dwa tygodnie do przodu</h1>
-        <p class="lead">Wybierz grupę i zobacz, co masz w najbliższych dniach. Zauważyłeś błąd w planie? Zgłoś go jednym formularzem.</p>
+        <p class="lead">Wpisz numer swojego planu, wybierz grupę i zobacz, co masz w najbliższych dniach. Zauważyłeś błąd w planie? Zgłoś go jednym formularzem.</p>
         <form class="group-picker" action="#plan">
+          <label for="plan-id">Numer lub link planu</label>
+          <input id="plan-id" name="plan" type="text" maxlength="200" autocomplete="off" placeholder="np. 1196 lub link z harmonogramy.ideis.pl">
           <label for="group">Grupa</label>
           <select id="group" name="group">
             <option value="">Wszystkie grupy</option>
@@ -40,7 +42,7 @@
 
     <section id="plan" class="wrap section" aria-labelledby="plan-h">
       <h2 id="plan-h">Najbliższe zajęcia</h2>
-      <p class="note" id="plan-meta">Ładowanie planu…</p>
+      <p class="note" id="plan-meta"></p>
       <div class="status" id="plan-status" role="status" hidden></div>
       <div class="days" id="plan-days"></div>
     </section>

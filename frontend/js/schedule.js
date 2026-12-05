@@ -3,7 +3,8 @@
 const DAYS_AHEAD = 14;
 const RETRY_MS = 5000;
 const MAX_RETRIES = 12;
-const STORAGE_KEY = "schedule.group";
+const PLAN_KEY = "schedule.plan";
+const GROUP_KEY = "schedule.group";
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -34,12 +35,30 @@ function formatUpdated(iso) {
   return new Intl.DateTimeFormat("pl-PL", { dateStyle: "short", timeStyle: "short" }).format(date);
 }
 
-function readStoredGroup() {
-  try { return localStorage.getItem(STORAGE_KEY) || ""; } catch (e) { return ""; }
+function readStored(key) {
+  try { return localStorage.getItem(key) || ""; } catch (e) { return ""; }
 }
 
-function storeGroup(value) {
-  try { localStorage.setItem(STORAGE_KEY, value); } catch (e) { /* storage unavailable */ }
+function store(key, value) {
+  try { localStorage.setItem(key, value); } catch (e) { /* storage unavailable */ }
+}
+
+// Keep the plan and group in the address so the page can be shared as a link.
+function syncAddress(plan, group) {
+  try {
+    const page = new URL(window.location.href);
+    plan ? page.searchParams.set("plan", plan) : page.searchParams.delete("plan");
+    group ? page.searchParams.set("group", group) : page.searchParams.delete("group");
+    window.history.replaceState(null, "", page);
+  } catch (e) { /* address cannot be updated */ }
+}
+
+async function requestSchedule(url) {
+  const response = await fetch(url);
+  if (response.ok) return { data: await response.json() };
+  let detail = "";
+  try { detail = (await response.json()).detail; } catch (e) { /* no JSON body */ }
+  return { status: response.status, detail: typeof detail === "string" ? detail : "" };
 }
 
 function renderDays(container, items) {
@@ -89,30 +108,47 @@ function setMeta(ui, text) {
 
 async function loadSchedule(ui, attempt) {
   const seq = ++ui.seq;
+  if (!ui.plan) {
+    ui.days.replaceChildren();
+    setMeta(ui, "");
+    setStatus(ui, "Wpisz numer lub link swojego planu z harmonogramy.ideis.pl, aby zobaczyć zajęcia.", false);
+    return;
+  }
+
   const url = new URL("/api/v1/schedule", (window.APP_CONFIG && window.APP_CONFIG.apiBase) || window.location.origin);
+  url.searchParams.set("schedule", ui.plan);
   url.searchParams.set("days", String(DAYS_AHEAD));
   if (ui.group) url.searchParams.set("group", ui.group);
 
   if (attempt === 0) setStatus(ui, "Ładowanie planu…", false);
 
-  let data;
+  let result;
   try {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error("HTTP " + response.status);
-    data = await response.json();
+    result = await requestSchedule(url);
   } catch (err) {
-    if (seq !== ui.seq) return;
-    ui.days.replaceChildren();
-    setMeta(ui, "");
-    setStatus(ui, "Nie udało się połączyć z serwerem planu zajęć. Spróbuj ponownie za chwilę.", true);
-    return;
+    result = { status: 0, detail: "" };
   }
   if (seq !== ui.seq) return;   // A newer request replaced this one.
+
+  if (!result.data) {
+    ui.days.replaceChildren();
+    setMeta(ui, "");
+    const fallback = result.status ? "Nie udało się pobrać planu (błąd " + result.status + ")." : "Nie udało się połączyć z serwerem planu zajęć. Spróbuj ponownie za chwilę.";
+    setStatus(ui, result.detail || fallback, true);
+    return;
+  }
+  const data = result.data;
 
   const groupsKey = data.groups.join("|");
   if (groupsKey !== ui.groupsKey) {
     ui.groupsKey = groupsKey;
     fillGroups(ui.select, data.groups, ui.group);
+  }
+  if (ui.group && data.groups.length && !data.groups.includes(ui.group)) {
+    ui.group = "";   // The remembered group does not exist in this plan.
+    syncAddress(ui.plan, "");
+    loadSchedule(ui, 0);
+    return;
   }
 
   if (data.status === "loading") {
@@ -143,18 +179,33 @@ async function loadSchedule(ui, attempt) {
 
 function init() {
   const select = document.getElementById("group");
+  const planInput = document.getElementById("plan-id");
+  const params = new URLSearchParams(window.location.search);
   const ui = {
     select,
     meta: document.getElementById("plan-meta"),
     status: document.getElementById("plan-status"),
     days: document.getElementById("plan-days"),
-    group: readStoredGroup(),
+    plan: (params.get("plan") || readStored(PLAN_KEY)).trim(),
+    group: params.get("group") || readStored(GROUP_KEY),
     groupsKey: null,
     seq: 0,
   };
+  planInput.value = ui.plan;
+
   const reload = () => {
-    ui.group = select.value;
-    storeGroup(ui.group);
+    const plan = planInput.value.trim();
+    if (plan !== ui.plan) {      // Another plan has other groups.
+      ui.plan = plan;
+      ui.group = "";
+      ui.groupsKey = null;
+      fillGroups(select, [], "");
+    } else {
+      ui.group = select.value;
+    }
+    store(PLAN_KEY, ui.plan);
+    store(GROUP_KEY, ui.group);
+    syncAddress(ui.plan, ui.group);
     loadSchedule(ui, 0);
   };
   select.addEventListener("change", reload);

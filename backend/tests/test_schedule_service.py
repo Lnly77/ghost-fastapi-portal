@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -43,10 +43,17 @@ def test_load_schedule_rejects_input_without_id():
 
 @pytest.fixture()
 def cache(tmp_path, monkeypatch):
-    """Empty SQLite cache with the schedule source unset."""
+    """Empty SQLite cache, no queued downloads, a fresh rate limiter."""
     monkeypatch.setenv("DB_PATH", str(tmp_path / "svc.db"))
-    monkeypatch.delenv("SCHEDULE_SOURCE", raising=False)
+    for name in ("SCHEDULE_REFRESH_MINUTES", "FETCH_LIMIT_PER_HOUR"):
+        monkeypatch.delenv(name, raising=False)
     db.init_db()
+    service.fetch_limiter.reset()
+    service._inflight.clear()
+
+
+def _stamp(moment: datetime) -> str:
+    return moment.isoformat(timespec="seconds")
 
 
 def _cached(offset_days: int, time_from: str, group: str) -> dict:
@@ -54,51 +61,101 @@ def _cached(offset_days: int, time_from: str, group: str) -> dict:
     return {"date": day.isoformat(), "time_from": time_from, "time_to": "23:59", "group": group, "subject": "S"}
 
 
+def _seed(schedule_id: int, lessons: list[dict], when: datetime | None = None) -> None:
+    db.replace_lessons(schedule_id, lessons, _stamp(when or datetime.now(timezone.utc)))
+
+
 def test_refresh_schedule_stores_lessons(cache, lessons):
     with patch.object(service, "load_schedule", return_value=lessons):
-        assert service.refresh_schedule(1) == 3
-    assert db.count_lessons() == 3
-    assert db.get_meta("updated_at") and db.get_meta("error") == ""
+        assert service.refresh_schedule(5) == 3
+    assert db.count_lessons(5) == 3
+    assert db.get_schedule_meta(5)["updated_at"]
 
 
 def test_refresh_without_lessons_is_an_error(cache):
     with patch.object(service, "load_schedule", return_value=[]), pytest.raises(schedule_fetcher.FetchError):
-        service.refresh_schedule(1)
+        service.refresh_schedule(5)
 
 
-def test_failed_refresh_keeps_old_data_and_records_error(cache, monkeypatch, lessons):
-    db.replace_lessons([lesson.to_dict() for lesson in lessons])
-    monkeypatch.setenv("SCHEDULE_SOURCE", "123")
+def test_failed_refresh_keeps_old_data_and_records_error(cache):
+    _seed(5, [_cached(1, "08:00", "A")])
     with patch.object(service, "load_schedule", side_effect=schedule_fetcher.FetchError("site down")):
-        assert service.refresh_once() is False
-    assert db.count_lessons() == 3
-    assert db.get_meta("error") == "site down"
+        assert service.run_refresh(5) is False
+    assert db.count_lessons(5) == 1
+    assert db.get_schedule_meta(5)["error"] == "site down"
 
 
-def test_refresh_once_without_source(cache):
-    assert service.refresh_once() is False
-    assert "not configured" in db.get_meta("error")
+def test_needs_refresh_rules(cache):
+    base = datetime(2026, 12, 5, 10, 0, tzinfo=timezone.utc)
+    assert service.needs_refresh(5, now=base)                                   # Never downloaded.
+    _seed(5, [_cached(1, "08:00", "A")], base)
+    assert not service.needs_refresh(5, now=base + timedelta(minutes=30))       # Still fresh.
+    assert service.needs_refresh(5, now=base + timedelta(minutes=61))           # Stale.
+    db.record_schedule_error(5, "x", _stamp(base + timedelta(minutes=70)))
+    assert not service.needs_refresh(5, now=base + timedelta(minutes=72))       # Failure cooldown.
+    assert service.needs_refresh(5, now=base + timedelta(minutes=76))           # Cooldown is over.
+
+
+def test_request_refresh_is_deduplicated(cache):
+    class FakeExecutor:
+        def __init__(self):
+            self.jobs = []
+
+        def submit(self, fn, *args):
+            self.jobs.append((fn, args))
+
+    fake = FakeExecutor()
+    with patch.object(service, "_executor", fake):
+        assert service.request_refresh(1) is True
+        assert service.request_refresh(1) is False
+        assert service.is_refreshing(1)
+    assert len(fake.jobs) == 1
+
+
+def test_prepare_request_starts_download_for_new_schedule(cache):
+    with patch.object(service, "request_refresh") as start:
+        service.prepare_request(1, "ip")
+    start.assert_called_once_with(1)
+
+
+def test_prepare_request_skips_fresh_schedule(cache):
+    _seed(1, [_cached(1, "08:00", "A")])
+    with patch.object(service, "request_refresh") as start:
+        service.prepare_request(1, "ip")
+    start.assert_not_called()
+
+
+def test_prepare_request_rate_limit(cache, monkeypatch):
+    monkeypatch.setenv("FETCH_LIMIT_PER_HOUR", "1")
+    old = datetime.now(timezone.utc) - timedelta(hours=3)
+    _seed(3, [_cached(1, "08:00", "A")], old)                    # Stale but cached.
+    with patch.object(service, "request_refresh") as start:
+        service.prepare_request(1, "ip")                         # Uses up the only download.
+        with pytest.raises(service.RateLimited):
+            service.prepare_request(2, "ip")                     # Nothing cached to show instead.
+        service.prepare_request(3, "ip")                         # Stale data is served, no error.
+    start.assert_called_once_with(1)
 
 
 def test_read_schedule_status(cache):
-    assert service.read_schedule(None, 14)["status"] == "loading"      # Nothing cached, no error yet.
-    db.set_meta("error", "boom")
-    assert service.read_schedule(None, 14)["status"] == "error"
-    db.replace_lessons([_cached(1, "08:00", "A")])
-    result = service.read_schedule(None, 14)
-    assert result["status"] == "ready" and result["error"] == "boom"   # Old data still served.
+    assert service.read_schedule(5, None, 14)["status"] == "loading"           # Nothing yet.
+    db.record_schedule_error(5, "boom", _stamp(datetime.now(timezone.utc)))
+    assert service.read_schedule(5, None, 14)["status"] == "error"
+    service._inflight.add(5)                                                   # A retry is running.
+    assert service.read_schedule(5, None, 14)["status"] == "loading"
+    service._inflight.discard(5)
+    _seed(5, [_cached(1, "08:00", "A")])
+    db.record_schedule_error(5, "boom", _stamp(datetime.now(timezone.utc)))
+    result = service.read_schedule(5, None, 14)
+    assert result["status"] == "ready" and result["error"] == "boom"           # Old data is still served.
 
 
-def test_read_schedule_window_and_group(cache):
-    db.replace_lessons(
-        [
-            _cached(-1, "08:00", "A"),     # Yesterday
-            _cached(0, "09:00", "A"),
-            _cached(13, "10:00", "B"),
-            _cached(14, "11:00", "A"),     # Outside the 14-day window
-        ]
-    )
-    result = service.read_schedule(None, 14)
+def test_read_schedule_window_group_and_isolation(cache):
+    _seed(5, [_cached(-1, "08:00", "A"), _cached(0, "09:00", "A"), _cached(13, "10:00", "B"), _cached(14, "11:00", "A")])
+    _seed(6, [_cached(1, "12:00", "Z")])
+    result = service.read_schedule(5, None, 14)
+    assert result["schedule_id"] == 5
     assert [item["time_from"] for item in result["items"]] == ["09:00", "10:00"]
     assert result["groups"] == ["A", "B"]
-    assert [item["group"] for item in service.read_schedule("b", 14)["items"]] == ["B"]
+    assert [item["group"] for item in service.read_schedule(5, "b", 14)["items"]] == ["B"]
+    assert [item["group"] for item in service.read_schedule(6, None, 14)["items"]] == ["Z"]

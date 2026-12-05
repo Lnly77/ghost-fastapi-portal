@@ -64,6 +64,7 @@ select:focus-visible, textarea:focus-visible {
 .hero h1 { margin: 0 0 .5rem; font-size: clamp(1.6rem, 5vw, 2.6rem); line-height: 1.15; }
 .lead { margin: 0 0 1.25rem; max-width: 40rem; color: var(--muted); }
 
+.group-picker input { width: min(100%, 22rem); }
 .group-picker { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
 
 /* Sections */

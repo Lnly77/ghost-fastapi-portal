@@ -64,6 +64,7 @@ class LessonOut(BaseModel):
 
 
 class ScheduleOut(BaseModel):
+    schedule_id: int
     items: list[LessonOut]
     groups: list[str]                  # All known groups, for the group picker
     updated_at: Optional[str] = None   # Last successful refresh (UTC, ISO)

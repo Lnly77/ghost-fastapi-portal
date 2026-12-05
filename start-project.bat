@@ -21,5 +21,5 @@ timeout /t 2 /nobreak >nul
 start "" "http://localhost:8080"
 
 echo Schedule Portal started.
-echo Configure SCHEDULE_SOURCE in .env to load a live schedule.
+echo Enter a schedule number or link on the page to load the schedule.
 endlocal

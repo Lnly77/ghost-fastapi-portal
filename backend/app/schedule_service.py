@@ -1,17 +1,40 @@
-"""Load lessons from the schedule site and filter them."""
+"""Load schedules from the university site, cache them in SQLite and serve them."""
 import logging
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from . import config, db
+from .ratelimit import RateLimiter
 from .schedule_fetcher import FetchError, fetch_csv, parse_schedule_id
 from .schedule_parser import Lesson, parse
 
 log = logging.getLogger(__name__)
 
+MAX_SCHEDULE_ID = 2**31 - 1
+RETRY_COOLDOWN = timedelta(minutes=5)   # Pause before downloading a failed schedule again.
+
+fetch_limiter = RateLimiter(3600)
+_executor = ThreadPoolExecutor(max_workers=1)   # One download at a time: the browser is heavy.
+_inflight: set[int] = set()
+_lock = threading.Lock()
+
+
+class RateLimited(Exception):
+    """The client started too many new downloads."""
+
 
 def local_today() -> date:
     return datetime.now(ZoneInfo(config.timezone_name())).date()
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _iso(moment: datetime) -> str:
+    return moment.isoformat(timespec="seconds")
 
 
 def load_schedule(schedule: str | int, period: str = "semester", method: str = "auto") -> list[Lesson]:
@@ -41,46 +64,94 @@ def upcoming(
     return sorted(selected, key=lambda lesson: (lesson.date, lesson.time_from))
 
 
-def refresh_schedule(source: str | int, period: str = "semester", method: str = "auto") -> int:
-    """Download the schedule and replace the cached lessons. Returns the lesson count."""
-    lessons = load_schedule(source, period, method)
+def refresh_schedule(schedule_id: int, period: str = "semester", method: str = "auto") -> int:
+    """Download one schedule and replace its cached lessons. Returns the lesson count."""
+    lessons = load_schedule(schedule_id, period, method)
     if not lessons:
         raise FetchError("No lessons found in the downloaded schedule")
-    db.replace_lessons([lesson.to_dict() for lesson in lessons])
-    db.set_meta("updated_at", datetime.now(timezone.utc).isoformat(timespec="seconds"))
-    db.set_meta("error", "")
+    db.replace_lessons(schedule_id, [lesson.to_dict() for lesson in lessons], _iso(_now()))
     return len(lessons)
 
 
-def refresh_once() -> bool:
-    """Refresh from the configured source. On failure keep the old data and store the error."""
-    source = config.schedule_source()
-    if not source:
-        db.set_meta("error", "SCHEDULE_SOURCE is not configured")
-        return False
+def run_refresh(schedule_id: int) -> bool:
+    """Refresh one schedule. On failure keep the old data and record the error."""
     try:
-        count = refresh_schedule(source, "semester", config.schedule_method())
-    except Exception as exc:  # noqa: BLE001  Any failure must not stop the refresh loop.
-        log.warning("schedule refresh failed: %s", exc)
-        db.set_meta("error", str(exc)[:300])
+        count = refresh_schedule(schedule_id, "semester", config.schedule_method())
+    except Exception as exc:  # noqa: BLE001  A failed download must never crash the worker.
+        log.warning("schedule %s refresh failed: %s", schedule_id, exc)
+        db.record_schedule_error(schedule_id, str(exc)[:300], _iso(_now()))
+        db.prune_schedules(config.max_cached_schedules())
         return False
-    log.info("schedule refreshed: %d lessons", count)
+    log.info("schedule %s refreshed: %d lessons", schedule_id, count)
+    db.prune_schedules(config.max_cached_schedules())
     return True
 
 
-def read_schedule(group: str | None, days: int) -> dict:
+def _worker(schedule_id: int) -> None:
+    try:
+        run_refresh(schedule_id)
+    finally:
+        with _lock:
+            _inflight.discard(schedule_id)
+
+
+def is_refreshing(schedule_id: int) -> bool:
+    with _lock:
+        return schedule_id in _inflight
+
+
+def request_refresh(schedule_id: int) -> bool:
+    """Queue a background download unless this schedule is already queued. True if queued."""
+    with _lock:
+        if schedule_id in _inflight:
+            return False
+        _inflight.add(schedule_id)
+    _executor.submit(_worker, schedule_id)
+    return True
+
+
+def needs_refresh(schedule_id: int, now: datetime | None = None) -> bool:
+    """True when the schedule was never downloaded or is stale (and not in a failure cooldown)."""
+    meta = db.get_schedule_meta(schedule_id)
+    if meta is None:
+        return True
+    now = now or _now()
+    if meta["error_at"] and now - datetime.fromisoformat(meta["error_at"]) < RETRY_COOLDOWN:
+        return False
+    if meta["updated_at"] is None:
+        return True
+    age = now - datetime.fromisoformat(meta["updated_at"])
+    return age >= timedelta(minutes=config.refresh_minutes())
+
+
+def prepare_request(schedule_id: int, client: str) -> None:
+    """Start a background download if needed. Raises RateLimited if the client may not start one."""
+    if not needs_refresh(schedule_id) or is_refreshing(schedule_id):
+        return
+    if fetch_limiter.allow(client, config.fetch_limit_per_hour()):
+        request_refresh(schedule_id)
+    elif db.count_lessons(schedule_id) == 0:
+        raise RateLimited()   # Nothing cached to show instead.
+
+
+def read_schedule(schedule_id: int, group: str | None, days: int) -> dict:
     """Cached lessons for the next `days` days plus the cache status."""
+    db.touch_schedule(schedule_id, _iso(_now()))
+    meta = db.get_schedule_meta(schedule_id) or {}
     start = local_today()
-    items = db.query_lessons(start.isoformat(), (start + timedelta(days=days)).isoformat(), group)
-    error = db.get_meta("error") or None
-    if db.count_lessons() > 0:
+    items = db.query_lessons(schedule_id, start.isoformat(), (start + timedelta(days=days)).isoformat(), group)
+    error = meta.get("error") or None
+    if db.count_lessons(schedule_id) > 0:
         status = "ready"
+    elif error and not is_refreshing(schedule_id):
+        status = "error"
     else:
-        status = "error" if error else "loading"
+        status = "loading"
     return {
+        "schedule_id": schedule_id,
         "items": items,
-        "groups": db.lesson_groups(),
-        "updated_at": db.get_meta("updated_at"),
+        "groups": db.lesson_groups(schedule_id),
+        "updated_at": meta.get("updated_at"),
         "status": status,
         "error": error,
     }

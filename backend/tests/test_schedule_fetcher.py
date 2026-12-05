@@ -13,7 +13,12 @@ def test_parse_schedule_id():
     assert fetcher.parse_schedule_id("1196") == 1196
     assert fetcher.parse_schedule_id("https://harmonogramy.ideis.pl/Plany/PlanyTokow/1196") == 1196
     assert fetcher.parse_schedule_id(" https://harmonogramy.ideis.pl/Plany/PlanyTokow/42/ ") == 42
-    assert fetcher.parse_schedule_id("no id here") is None
+    assert fetcher.parse_schedule_id("harmonogramy.ideis.pl/Plany/PlanyTokow/7?x=1") == 7
+
+
+def test_parse_schedule_id_rejects_other_input():
+    for text in ("", "no id here", "12 34", "-5", "https://evil.example/Plany/PlanyTokow/1196", "12345678901"):
+        assert fetcher.parse_schedule_id(text) is None, text
 
 
 def test_csv_url_is_encoded():

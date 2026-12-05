@@ -55,6 +55,9 @@ def test_list_reports_pagination_and_order(tmp_path):
     assert [it["id"] for it in items] == [1]             # Final partial page
 
 
+NOW = "2026-12-05T10:00:00+00:00"
+
+
 def _lesson(date: str, time_from: str, group: str, subject: str = "Bazy danych") -> dict:
     return {"date": date, "time_from": time_from, "time_to": "23:00", "group": group, "subject": subject}
 
@@ -63,38 +66,83 @@ def test_replace_and_query_lessons(tmp_path):
     path = str(tmp_path / "t.db")
     db.init_db(path)
     db.replace_lessons(
+        1,
         [
             _lesson("2026-12-08", "10:00", "Infor Cw2S"),
             _lesson("2026-12-07", "12:00", "Infor Cw1S, Infor Cw2S"),
             _lesson("2026-12-07", "08:00", "Infor Cw1S"),
             _lesson("2026-12-20", "08:00", "Infor Cw1S"),
         ],
+        NOW,
         path,
     )
-    rows = db.query_lessons("2026-12-07", "2026-12-09", path=path)
+    db.replace_lessons(2, [_lesson("2026-12-07", "09:00", "Other")], NOW, path)
+
+    rows = db.query_lessons(1, "2026-12-07", "2026-12-09", path=path)
     assert [(r["date"], r["time_from"]) for r in rows] == [
         ("2026-12-07", "08:00"), ("2026-12-07", "12:00"), ("2026-12-08", "10:00"),
     ]
-    assert len(db.query_lessons("2026-12-07", "2026-12-09", "cw1s", path)) == 2   # Case-insensitive.
+    assert len(db.query_lessons(1, "2026-12-07", "2026-12-09", "cw1s", path)) == 2   # Case-insensitive.
 
-    db.replace_lessons([_lesson("2026-12-07", "09:00", "Other")], path)           # Old rows are gone.
-    assert db.count_lessons(path) == 1
+    db.replace_lessons(1, [_lesson("2026-12-07", "09:00", "New")], NOW, path)
+    assert db.count_lessons(1, path) == 1      # Old rows of this schedule are gone.
+    assert db.count_lessons(2, path) == 1      # Other schedules are untouched.
 
 
 def test_lesson_groups_are_split_and_unique(tmp_path):
     path = str(tmp_path / "t.db")
     db.init_db(path)
-    db.replace_lessons(
-        [_lesson("2026-12-07", "08:00", "B, A"), _lesson("2026-12-08", "08:00", "A")],
-        path,
-    )
-    assert db.lesson_groups(path) == ["A", "B"]
+    db.replace_lessons(1, [_lesson("2026-12-07", "08:00", "B, A"), _lesson("2026-12-08", "08:00", "A")], NOW, path)
+    db.replace_lessons(2, [_lesson("2026-12-07", "08:00", "C")], NOW, path)
+    assert db.lesson_groups(1, path) == ["A", "B"]
 
 
-def test_meta_roundtrip(tmp_path):
+def test_schedule_meta_lifecycle(tmp_path):
     path = str(tmp_path / "t.db")
     db.init_db(path)
-    assert db.get_meta("error", path) is None
-    db.set_meta("error", "x", path)
-    db.set_meta("error", "y", path)
-    assert db.get_meta("error", path) == "y"
+    assert db.get_schedule_meta(7, path) is None
+
+    db.record_schedule_error(7, "boom", NOW, path)
+    meta = db.get_schedule_meta(7, path)
+    assert meta["error"] == "boom" and meta["updated_at"] is None
+
+    later = "2026-12-05T11:00:00+00:00"
+    db.replace_lessons(7, [_lesson("2026-12-07", "08:00", "A")], later, path)
+    meta = db.get_schedule_meta(7, path)
+    assert meta["error"] == "" and meta["error_at"] is None and meta["updated_at"] == later
+
+    db.touch_schedule(7, "2026-12-06T00:00:00+00:00", path)
+    assert db.get_schedule_meta(7, path)["last_access"] == "2026-12-06T00:00:00+00:00"
+
+
+def test_error_keeps_cached_lessons(tmp_path):
+    path = str(tmp_path / "t.db")
+    db.init_db(path)
+    db.replace_lessons(7, [_lesson("2026-12-07", "08:00", "A")], NOW, path)
+    db.record_schedule_error(7, "site down", NOW, path)
+    assert db.count_lessons(7, path) == 1
+
+
+def test_prune_keeps_most_recently_used(tmp_path):
+    path = str(tmp_path / "t.db")
+    db.init_db(path)
+    for schedule_id in (1, 2, 3):
+        db.replace_lessons(schedule_id, [_lesson("2026-12-07", "08:00", "A")], f"2026-12-0{schedule_id}T00:00:00+00:00", path)
+    db.prune_schedules(2, path)
+    assert db.get_schedule_meta(1, path) is None and db.count_lessons(1, path) == 0
+    assert db.count_lessons(2, path) == 1 and db.count_lessons(3, path) == 1
+
+
+def test_old_cache_layout_is_recreated(tmp_path):
+    import sqlite3
+
+    path = str(tmp_path / "old.db")
+    conn = sqlite3.connect(path)
+    conn.execute("CREATE TABLE lessons (id INTEGER PRIMARY KEY, lesson_date TEXT)")
+    conn.execute("CREATE TABLE schedule_meta (key TEXT PRIMARY KEY, value TEXT)")
+    conn.commit()
+    conn.close()
+
+    db.init_db(path)
+    db.replace_lessons(1, [_lesson("2026-12-07", "08:00", "A")], NOW, path)
+    assert db.count_lessons(1, path) == 1

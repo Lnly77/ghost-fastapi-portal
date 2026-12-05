@@ -46,7 +46,7 @@ Uruchom `start-project.bat` dwukrotnym kliknięciem albo z PowerShell:
 ```
 
 Skrypt buduje i uruchamia kontenery, otwiera frontend w osobnym oknie terminala
-i przeglądarkę. Aby wyświetlić plan, ustaw `SCHEDULE_SOURCE` w `.env` przed uruchomieniem.
+i przeglądarkę. Numer lub link do planu wpisuje się bezpośrednio na stronie.
 
 ### Inne systemy
 
@@ -77,17 +77,25 @@ pytest
 
 ## Plan zajęć na stronie
 
-Backend sam pobiera plan z harmonogramu uczelni (przy starcie i potem co `SCHEDULE_REFRESH_MINUTES`),
-zapisuje go w SQLite i udostępnia przez `GET /api/v1/schedule?group=...&days=14`.
-Strona (`frontend/js/schedule.js`) wyświetla zajęcia na dwa tygodnie do przodu i filtruje je po grupie.
+Każdy odwiedzający wpisuje na stronie numer swojego planu (albo link z `harmonogramy.ideis.pl`),
+wybiera grupę i widzi zajęcia na dwa tygodnie do przodu. Numer i grupa są zapamiętywane w przeglądarce
+i dodawane do adresu strony (`?plan=...&group=...`), więc stronę można udostępnić jako link.
 
-1. W pliku `.env` ustaw `SCHEDULE_SOURCE` na link do planu lub jego numer, np.
-   `https://harmonogramy.ideis.pl/Plany/PlanyTokow/<ID>`.
-2. Uruchom `start-project.bat` w Windows albo `docker compose up -d --build` na innych platformach.
-   Pierwsze pobranie trwa kilkanaście sekund (strona pokaże komunikat).
-3. Otwórz http://localhost:8080. Adres API dla frontendu ustawia `frontend/js/config.js`.
+Backend (`GET /api/v1/schedule?schedule=...&group=...&days=14`) pobiera plan z harmonogramu uczelni
+w tle (zwykłe HTTP, a w razie potrzeby Playwright), zapisuje go w SQLite i serwuje z pamięci podręcznej.
+Pierwsze pobranie nowego planu trwa kilkanaście sekund, strona pokazuje wtedy komunikat.
 
-Jeśli pobranie się nie uda, API zwraca ostatnie poprawne dane (albo status `error`), a powód jest w polu `error`.
+Zabezpieczenia, bo każdy może podać dowolny numer:
+
+- przyjmowany jest tylko numer lub link z domeny `harmonogramy.ideis.pl`, adres pobierania budowany jest po stronie serwera,
+- jedno pobieranie naraz, ten sam plan nie jest pobierany równolegle,
+- plan jest odświeżany najwyżej raz na `SCHEDULE_REFRESH_MINUTES`, a po błędzie ponowna próba dopiero po 5 minutach,
+- jeden adres może uruchomić najwyżej `FETCH_LIMIT_PER_HOUR` nowych pobrań na godzinę (potem odpowiedź 429),
+- w pamięci podręcznej jest najwyżej `SCHEDULE_CACHE_LIMIT` planów, najdawniej używane są usuwane.
+
+W Windows uruchom `start-project.bat`; na innych platformach uruchom Compose i frontend zgodnie
+z instrukcją powyżej. Adres API dla frontendu ustawia `frontend/js/config.js`. Jeśli pobranie się
+nie uda, API zwraca ostatnie poprawne dane (albo status `error`), a powód jest w polu `error`.
 
 ## Pobieranie planu zajęć
 

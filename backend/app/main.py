@@ -1,27 +1,18 @@
 """FastAPI micro-backend for the schedule project. Swagger documentation: /docs."""
-import asyncio
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import config, db, refresher, schedule_service
+from . import config, db, schedule_service
+from .schedule_fetcher import parse_schedule_id
 from .schemas import ReportIn, ReportOut, ReportPage, ScheduleOut
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db.init_db()
-    task = None
-    if config.schedule_source():
-        task = asyncio.create_task(refresher.run_forever())
-    else:
-        schedule_service.refresh_once()  # Records the "not configured" error.
     yield
-    if task:
-        task.cancel()
-        with suppress(asyncio.CancelledError):
-            await task
 
 
 app = FastAPI(
@@ -63,8 +54,21 @@ def list_reports(
 
 @app.get("/api/v1/schedule", response_model=ScheduleOut, tags=["schedule"])
 def get_schedule(
+    request: Request,
+    schedule: str = Query(..., max_length=200, description="Schedule number or link from harmonogramy.ideis.pl"),
     group: str | None = Query(None, max_length=100, description="Group name (substring match)"),
     days: int = Query(14, ge=1, le=120, description="Days ahead, starting today"),
 ) -> dict:
-    """Cached schedule for the next days. Status: ready, loading (first download) or error."""
-    return schedule_service.read_schedule(group, days)
+    """Schedule for the next days. Status: ready, loading (being downloaded) or error."""
+    schedule_id = parse_schedule_id(schedule)
+    if schedule_id is None or not 1 <= schedule_id <= schedule_service.MAX_SCHEDULE_ID:
+        raise HTTPException(status_code=422, detail="Nieprawidłowy numer lub link do planu.")
+    client = request.client.host if request.client else "unknown"
+    try:
+        schedule_service.prepare_request(schedule_id, client)
+    except schedule_service.RateLimited:
+        raise HTTPException(
+            status_code=429,
+            detail="Zbyt wiele nowych planów z tego adresu. Spróbuj ponownie później.",
+        )
+    return schedule_service.read_schedule(schedule_id, group, days)

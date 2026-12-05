@@ -21,9 +21,10 @@ services:
       - "8000:8000"
     environment:
       DB_PATH: /data/app.db
-      SCHEDULE_SOURCE: ${SCHEDULE_SOURCE:-}
       SCHEDULE_METHOD: ${SCHEDULE_METHOD:-auto}
       SCHEDULE_REFRESH_MINUTES: ${SCHEDULE_REFRESH_MINUTES:-60}
+      SCHEDULE_CACHE_LIMIT: ${SCHEDULE_CACHE_LIMIT:-100}
+      FETCH_LIMIT_PER_HOUR: ${FETCH_LIMIT_PER_HOUR:-10}
       TIMEZONE: ${TIMEZONE:-Europe/Warsaw}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080}
     volumes:
