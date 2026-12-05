@@ -1,6 +1,6 @@
 """Pydantic models for validating schedule error report form data."""
 from datetime import date
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -49,3 +49,23 @@ class ReportPage(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class LessonOut(BaseModel):
+    date: str          # ISO date, e.g. 2026-12-07
+    time_from: str     # HH:MM
+    time_to: str
+    duration: str
+    group: str
+    subject: str
+    room: str
+    credit: str
+    notes: str
+
+
+class ScheduleOut(BaseModel):
+    items: list[LessonOut]
+    groups: list[str]                  # All known groups, for the group picker
+    updated_at: Optional[str] = None   # Last successful refresh (UTC, ISO)
+    status: Literal["ready", "loading", "error"]
+    error: Optional[str] = None        # Last refresh error, if any

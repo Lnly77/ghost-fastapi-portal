@@ -13,7 +13,10 @@ niezależne API w Pythonie (FastAPI) z zapisem do SQLite.
 ```
 przeglądarka ──> frontend (HTML/CSS/JS)
                    ├── wpisy      ──> Ghost Content API   (kontener `ghost`)
+                   ├── plan       ──> FastAPI GET /api/v1/schedule
                    └── formularz  ──> FastAPI /api/v1/... (kontener `api`, SQLite)
+
+harmonogram uczelni ──(cyklicznie: HTTP lub Playwright)──> FastAPI ──> SQLite (cache planu)
 ```
 
 ## Technologie
@@ -49,6 +52,19 @@ cd backend
 pip install -r requirements-dev.txt
 pytest
 ```
+
+## Plan zajęć na stronie
+
+Backend sam pobiera plan z harmonogramu uczelni (przy starcie i potem co `SCHEDULE_REFRESH_MINUTES`),
+zapisuje go w SQLite i udostępnia przez `GET /api/v1/schedule?group=...&days=14`.
+Strona (`frontend/js/schedule.js`) wyświetla zajęcia na dwa tygodnie do przodu i filtruje je po grupie.
+
+1. W pliku `.env` ustaw `SCHEDULE_SOURCE` na link do planu lub jego numer, np.
+   `https://harmonogramy.ideis.pl/Plany/PlanyTokow/<ID>`.
+2. Uruchom `docker compose up -d --build`. Pierwsze pobranie trwa kilkanaście sekund (strona pokaże komunikat).
+3. Otwórz frontend (adres w tabeli wyżej). Adres API dla frontendu ustawia `frontend/js/config.js`.
+
+Jeśli pobranie się nie uda, API zwraca ostatnie poprawne dane (albo status `error`), a powód jest w polu `error`.
 
 ## Pobieranie planu zajęć
 

@@ -85,7 +85,9 @@ select:focus-visible, textarea:focus-visible {
 .lessons li:first-child { padding-top: 0; border-top: 0; }
 .hours { font-variant-numeric: tabular-nums; font-weight: 600; }
 .what { overflow-wrap: anywhere; }
-.room { grid-column: 2; color: var(--muted); font-size: .92rem; }
+.room { grid-column: 2; color: var(--muted); font-size: .92rem; overflow-wrap: anywhere; }
+.status { margin: 0 0 1rem; padding: .75rem 1rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.status.error { border-color: #c0392b; }
 
 /* News */
 .news { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }

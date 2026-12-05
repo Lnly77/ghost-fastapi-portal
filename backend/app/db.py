@@ -18,6 +18,28 @@ CREATE TABLE IF NOT EXISTS reports (
 )
 """
 
+LESSONS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS lessons (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    lesson_date  TEXT NOT NULL,
+    time_from    TEXT NOT NULL,
+    time_to      TEXT NOT NULL,
+    duration     TEXT NOT NULL DEFAULT '',
+    group_name   TEXT NOT NULL DEFAULT '',
+    subject      TEXT NOT NULL,
+    room         TEXT NOT NULL DEFAULT '',
+    credit       TEXT NOT NULL DEFAULT '',
+    notes        TEXT NOT NULL DEFAULT ''
+)
+"""
+
+META_SCHEMA = """
+CREATE TABLE IF NOT EXISTS schedule_meta (
+    key    TEXT PRIMARY KEY,
+    value  TEXT NOT NULL
+)
+"""
+
 
 def _connect(path: str | None = None) -> sqlite3.Connection:
     p = Path(path or config.db_path())
@@ -29,7 +51,8 @@ def _connect(path: str | None = None) -> sqlite3.Connection:
 
 def init_db(path: str | None = None) -> None:
     with closing(_connect(path)) as conn:
-        conn.execute(SCHEMA)
+        for statement in (SCHEMA, LESSONS_SCHEMA, META_SCHEMA):
+            conn.execute(statement)
         conn.commit()
 
 
@@ -78,3 +101,87 @@ def list_reports(limit: int, offset: int, path: str | None = None) -> tuple[list
         for r in rows
     ]
     return items, total
+
+
+def replace_lessons(lessons: list[dict], path: str | None = None) -> None:
+    """Replace all cached lessons in a single transaction."""
+    rows = [
+        (
+            item["date"],
+            item["time_from"],
+            item["time_to"],
+            item.get("duration", ""),
+            item.get("group", ""),
+            item["subject"],
+            item.get("room", ""),
+            item.get("credit", ""),
+            item.get("notes", ""),
+        )
+        for item in lessons
+    ]
+    with closing(_connect(path)) as conn:
+        with conn:  # Commits on success, rolls back on error.
+            conn.execute("DELETE FROM lessons")
+            conn.executemany(
+                "INSERT INTO lessons (lesson_date, time_from, time_to, duration, group_name, "
+                "subject, room, credit, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                rows,
+            )
+
+
+def query_lessons(start: str, end: str, group: str | None = None, path: str | None = None) -> list[dict]:
+    """Lessons with start <= date < end (ISO dates), optionally by group substring."""
+    sql = (
+        "SELECT lesson_date, time_from, time_to, duration, group_name, subject, room, credit, notes "
+        "FROM lessons WHERE lesson_date >= ? AND lesson_date < ?"
+    )
+    params: list[str] = [start, end]
+    if group:
+        sql += " AND instr(lower(group_name), lower(?)) > 0"
+        params.append(group)
+    sql += " ORDER BY lesson_date, time_from, id"
+    with closing(_connect(path)) as conn:
+        rows = conn.execute(sql, params).fetchall()
+    return [
+        {
+            "date": r["lesson_date"],
+            "time_from": r["time_from"],
+            "time_to": r["time_to"],
+            "duration": r["duration"],
+            "group": r["group_name"],
+            "subject": r["subject"],
+            "room": r["room"],
+            "credit": r["credit"],
+            "notes": r["notes"],
+        }
+        for r in rows
+    ]
+
+
+def count_lessons(path: str | None = None) -> int:
+    with closing(_connect(path)) as conn:
+        return conn.execute("SELECT COUNT(*) FROM lessons").fetchone()[0]
+
+
+def lesson_groups(path: str | None = None) -> list[str]:
+    """Sorted unique group names (the group column may hold several, comma-separated)."""
+    with closing(_connect(path)) as conn:
+        rows = conn.execute("SELECT DISTINCT group_name FROM lessons").fetchall()
+    names = {part.strip() for r in rows for part in r["group_name"].split(",") if part.strip()}
+    return sorted(names)
+
+
+def set_meta(key: str, value: str, path: str | None = None) -> None:
+    with closing(_connect(path)) as conn:
+        conn.execute(
+            "INSERT INTO schedule_meta (key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (key, value),
+        )
+        conn.commit()
+
+
+def get_meta(key: str, path: str | None = None) -> str | None:
+    with closing(_connect(path)) as conn:
+        row = conn.execute("SELECT value FROM schedule_meta WHERE key = ?", (key,)).fetchone()
+    return row["value"] if row else None
