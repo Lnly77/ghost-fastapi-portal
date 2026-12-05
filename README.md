@@ -20,6 +20,7 @@ przeglądarka ──> frontend (HTML/CSS/JS)
 
 - Ghost 5 (headless CMS, Content API), kontener Docker/Podman
 - Python 3.12, FastAPI, Pydantic v2, SQLite
+- requests + Playwright (headless Chromium) – pobieranie planu zajęć z harmonogramu uczelni
 - Frontend: HTML5 + CSS (Grid/Flexbox, motyw jasny/ciemny), JavaScript (fetch)
 - docker compose (`compose.yaml`)
 
@@ -49,21 +50,27 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
+## Pobieranie planu zajęć
+
+Moduł `backend/app/schedule_fetcher.py` pobiera plik CSV z harmonogramu uczelni, a `schedule_parser.py`
+zamienia go na listę zajęć. Próba z konsoli (w działającym kontenerze `api`):
+
+```bash
+docker compose exec api python -m app.fetch_schedule <link-lub-ID-planu> --head 20
+```
+
+Opcje: `--method auto|plain|browser` (domyślnie `auto`: najpierw zwykłe HTTP, potem przeglądarka),
+`--period today|week|upcoming|semester`, `--days 14`, `--group Cw1S`, `--head N` (pierwsze N linii surowego CSV).
+
 ## Struktura repozytorium
 
 ```
 compose.yaml          # Ghost + API
 .env.example          # wzór konfiguracji (prawdziwy .env nie jest w repozytorium)
-backend/              # FastAPI: app/main.py, schemas.py (Pydantic), db.py (SQLite), testy
+backend/              # FastAPI: app/main.py, schemas.py (Pydantic), db.py (SQLite),
+                      # schedule_fetcher.py / schedule_parser.py / schedule_service.py, testy
 frontend/             # strona: index.html, css/style.css
 ```
-
-## Status etapów
-
-- [x] Etap 1 – repozytorium, Ghost w kontenerze, szkielet API w Pythonie, makieta strony głównej
-- [ ] Etap 2 – modele bazy danych i endpointy API
-- [ ] Etap 3 – frontend: wpisy z Ghosta + działający formularz
-- [ ] Etap 4 – integracja w `compose.yaml`, testy, audyt Lighthouse, dokumentacja
 
 ## Wersja online
 

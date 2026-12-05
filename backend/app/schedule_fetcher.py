@@ -1,0 +1,172 @@
+"""Download the schedule CSV from harmonogramy.ideis.pl."""
+import html as html_lib
+import logging
+import re
+from datetime import date
+from urllib.parse import quote
+
+from .schedule_parser import decode_bytes, parse
+
+log = logging.getLogger(__name__)
+
+BASE_URL = "https://harmonogramy.ideis.pl"
+HOST = "harmonogramy.ideis.pl"
+PERIODS = {"today": 0, "week": 1, "upcoming": 2, "semester": 3}
+USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) ScheduleFetcher/1.0"
+HTTP_TIMEOUT = 25
+
+
+class FetchError(Exception):
+    """The schedule could not be downloaded."""
+
+
+def parse_schedule_id(text: str) -> int | None:
+    """Accept a full schedule link or a bare numeric id."""
+    text = text.strip()
+    if text.isdigit():
+        return int(text)
+    match = re.search(r"(\d+)\s*(?:[/?].*)?$", text)
+    return int(match.group(1)) if match else None
+
+
+def page_url(schedule_id: int) -> str:
+    return f"{BASE_URL}/Plany/PlanyTokow/{schedule_id}"
+
+
+def csv_url(schedule_id: int) -> str:
+    # The dates are ignored by the server; the real period lives in a cookie.
+    stamp = quote(date.today().strftime("%m/%d/%Y 00:00:00"), safe="")
+    return f"{BASE_URL}/Plany/WydrukTokuCsv/{schedule_id}?dO={stamp}&dD={stamp}"
+
+
+def radio_values(page_html: str) -> dict[str, str | None]:
+    """Return {'RadioList_Termin0': value, ...} for the period radio buttons."""
+    found: dict[str, str | None] = {}
+    for tag in re.findall(r"<input[^>]*>", page_html, flags=re.I):
+        id_match = re.search(r"\bid=[\"'](RadioList_Termin\d)[\"']", tag, flags=re.I)
+        if not id_match:
+            continue
+        value_match = re.search(r"\bvalue=[\"']([^\"']*)[\"']", tag, flags=re.I)
+        found[id_match.group(1)] = html_lib.unescape(value_match.group(1)) if value_match else None
+    return found
+
+
+def fetch_plain(schedule_id: int, period: str = "semester") -> str:
+    """Plain HTTP: open the page, set the period cookie by hand, request the CSV."""
+    import requests
+
+    radio_id = f"RadioList_Termin{PERIODS[period]}"
+    session = requests.Session()
+    session.headers.update({"User-Agent": USER_AGENT})
+    try:
+        page = session.get(page_url(schedule_id), timeout=HTTP_TIMEOUT)
+        log.info("page: HTTP %s, cookies=%s", page.status_code, list(session.cookies.keys()))
+        if page.status_code != 200:
+            raise FetchError(f"Schedule page returned HTTP {page.status_code}")
+
+        radios = radio_values(page.text)
+        log.info("period radios: %s", radios)
+        value = radios.get(radio_id)
+        if value is None:
+            raise FetchError(f"{radio_id} not found in the page")
+
+        # Assumption: the server reads the period from this cookie.
+        session.cookies.set("RadioList_TerminT", value, domain=HOST, path="/")
+        resp = session.get(
+            csv_url(schedule_id),
+            headers={"Referer": page_url(schedule_id)},
+            timeout=HTTP_TIMEOUT,
+        )
+    except requests.RequestException as exc:
+        raise FetchError(f"HTTP error: {exc}") from exc
+
+    content_type = resp.headers.get("Content-Type", "")
+    log.info("csv: HTTP %s, %s, %d bytes", resp.status_code, content_type, len(resp.content))
+    if resp.status_code != 200:
+        raise FetchError(f"CSV request returned HTTP {resp.status_code}")
+    if "html" in content_type.lower():
+        raise FetchError("Got an HTML page instead of CSV")
+    return decode_bytes(resp.content)
+
+
+_SELECT_PERIOD_JS = """
+(() => {
+  const radio = document.getElementById('RadioList_Termin__IDX__');
+  if (!radio) return 'NO_RADIO';
+  radio.click();
+  if (typeof RadioButtonZmiana === 'function') RadioButtonZmiana(radio);
+  const button = document.getElementById('SzukajLogout');
+  if (!button) return 'NO_SEARCH_BUTTON';
+  button.click();
+  return 'OK';
+})()
+"""
+
+
+def fetch_browser(schedule_id: int, period: str = "semester", headless: bool = True) -> str:
+    """Headless Chromium: pick the period and press search, then download the CSV."""
+    try:
+        from playwright.sync_api import TimeoutError as PlaywrightTimeout
+        from playwright.sync_api import sync_playwright
+    except ImportError as exc:
+        raise FetchError("Playwright is not installed") from exc
+
+    index = PERIODS[period]
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=headless, args=["--disable-dev-shm-usage"])
+        try:
+            context = browser.new_context(user_agent=USER_AGENT, locale="pl-PL")
+            page = context.new_page()
+            page.goto(page_url(schedule_id), wait_until="domcontentloaded", timeout=40_000)
+            try:
+                page.wait_for_selector("#SzukajLogout", state="attached", timeout=20_000)
+                page.wait_for_selector(f"#RadioList_Termin{index}", state="attached", timeout=5_000)
+            except PlaywrightTimeout as exc:
+                raise FetchError("Period controls did not appear on the page") from exc
+
+            page.wait_for_timeout(500)
+            outcome = page.evaluate(_SELECT_PERIOD_JS.replace("__IDX__", str(index)))
+            log.info("period selection: %s", outcome)
+            if outcome != "OK":
+                raise FetchError(f"Could not select the period: {outcome}")
+
+            try:
+                page.wait_for_load_state("networkidle", timeout=10_000)
+            except PlaywrightTimeout:
+                pass  # The callback may finish without a clean idle state.
+            page.wait_for_timeout(500)
+
+            resp = context.request.get(
+                csv_url(schedule_id), headers={"Referer": page_url(schedule_id)}
+            )
+            content_type = resp.headers.get("content-type", "")
+            body = resp.body()
+            log.info("csv: HTTP %s, %s, %d bytes", resp.status, content_type, len(body))
+            if resp.status != 200:
+                raise FetchError(f"CSV request returned HTTP {resp.status}")
+            if "html" in content_type.lower():
+                raise FetchError("Got an HTML page instead of CSV")
+            return decode_bytes(body)
+        finally:
+            browser.close()
+
+
+def fetch_csv(schedule_id: int, period: str = "semester", method: str = "auto") -> str:
+    """Download the CSV. 'auto' tries plain HTTP first and falls back to the browser."""
+    if period not in PERIODS:
+        raise ValueError(f"Unknown period: {period}")
+    if method == "plain":
+        return fetch_plain(schedule_id, period)
+    if method == "browser":
+        return fetch_browser(schedule_id, period)
+    if method != "auto":
+        raise ValueError(f"Unknown method: {method}")
+
+    try:
+        text = fetch_plain(schedule_id, period)
+        if parse(text):
+            return text
+        log.info("plain HTTP returned no lessons, falling back to the browser")
+    except FetchError as exc:
+        log.info("plain HTTP failed (%s), falling back to the browser", exc)
+    return fetch_browser(schedule_id, period)

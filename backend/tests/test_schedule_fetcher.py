@@ -1,0 +1,54 @@
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+
+from app import schedule_fetcher as fetcher
+from app.schedule_parser import decode_bytes
+
+SAMPLE = Path(__file__).parent / "data" / "sample_schedule.csv"
+
+
+def test_parse_schedule_id():
+    assert fetcher.parse_schedule_id("1196") == 1196
+    assert fetcher.parse_schedule_id("https://harmonogramy.ideis.pl/Plany/PlanyTokow/1196") == 1196
+    assert fetcher.parse_schedule_id(" https://harmonogramy.ideis.pl/Plany/PlanyTokow/42/ ") == 42
+    assert fetcher.parse_schedule_id("no id here") is None
+
+
+def test_csv_url_is_encoded():
+    url = fetcher.csv_url(7)
+    assert url.startswith("https://harmonogramy.ideis.pl/Plany/WydrukTokuCsv/7?dO=")
+    assert " " not in url and url.count("/") == 5
+
+
+def test_radio_values_any_attribute_order():
+    page = (
+        '<input type="radio" id="RadioList_Termin0" value="a&amp;b">'
+        "<input value='2' name='x' id='RadioList_Termin3'>"
+        '<input id="Other" value="z">'
+    )
+    assert fetcher.radio_values(page) == {"RadioList_Termin0": "a&b", "RadioList_Termin3": "2"}
+
+
+def test_auto_uses_plain_result_when_it_has_lessons():
+    text = decode_bytes(SAMPLE.read_bytes())
+    with patch.object(fetcher, "fetch_plain", return_value=text), \
+         patch.object(fetcher, "fetch_browser") as browser:
+        assert fetcher.fetch_csv(1) == text
+    browser.assert_not_called()
+
+
+@pytest.mark.parametrize("plain", [{"side_effect": fetcher.FetchError("boom")}, {"return_value": ""}])
+def test_auto_falls_back_to_browser(plain):
+    with patch.object(fetcher, "fetch_plain", **plain), \
+         patch.object(fetcher, "fetch_browser", return_value="from-browser") as browser:
+        assert fetcher.fetch_csv(1) == "from-browser"
+    browser.assert_called_once()
+
+
+def test_unknown_period_and_method():
+    with pytest.raises(ValueError):
+        fetcher.fetch_csv(1, period="year")
+    with pytest.raises(ValueError):
+        fetcher.fetch_csv(1, method="magic")
