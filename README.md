@@ -29,11 +29,32 @@ harmonogram uczelni ──(cyklicznie: HTTP lub Playwright)──> FastAPI ─�
 
 ## Uruchomienie lokalne
 
-Wymagania: Docker (lub Podman) z compose, Python 3 (tylko do serwowania frontendu).
+Wymagania: Docker Desktop (lub Podman) z compose oraz Python 3.
+
+### Windows
+
+Jeśli plik `.env` jeszcze nie istnieje, utwórz go z przykładu w PowerShell:
+
+```powershell
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+```
+
+Uruchom `start-project.bat` dwukrotnym kliknięciem albo z PowerShell:
+
+```powershell
+.\start-project.bat
+```
+
+Skrypt buduje i uruchamia kontenery, otwiera frontend w osobnym oknie terminala
+i przeglądarkę. Aby wyświetlić plan, ustaw `SCHEDULE_SOURCE` w `.env` przed uruchomieniem.
+
+### Inne systemy
+
+Utwórz `.env` na podstawie `.env.example`, a następnie uruchom:
 
 ```bash
-cp .env.example .env
 docker compose up -d --build
+python3 -m http.server 8080 --directory frontend
 ```
 
 | Usługa | Adres |
@@ -41,9 +62,10 @@ docker compose up -d --build
 | Ghost (strona) | http://localhost:2368 |
 | Ghost (panel admina, pierwsza konfiguracja) | http://localhost:2368/ghost |
 | API + dokumentacja Swagger | http://localhost:8000/docs |
-| Frontend | `python3 -m http.server 8080 --directory frontend`, potem http://localhost:8080 |
+| Frontend | http://localhost:8080 |
 
 Zatrzymanie: `docker compose down` (dane zostają w wolumenach; `docker compose down -v` je usuwa).
+Na Windows zamknij też okno terminala frontendu (`Ctrl+C`).
 
 ## Testy backendu
 
@@ -61,8 +83,9 @@ Strona (`frontend/js/schedule.js`) wyświetla zajęcia na dwa tygodnie do przodu
 
 1. W pliku `.env` ustaw `SCHEDULE_SOURCE` na link do planu lub jego numer, np.
    `https://harmonogramy.ideis.pl/Plany/PlanyTokow/<ID>`.
-2. Uruchom `docker compose up -d --build`. Pierwsze pobranie trwa kilkanaście sekund (strona pokaże komunikat).
-3. Otwórz frontend (adres w tabeli wyżej). Adres API dla frontendu ustawia `frontend/js/config.js`.
+2. Uruchom `start-project.bat` w Windows albo `docker compose up -d --build` na innych platformach.
+   Pierwsze pobranie trwa kilkanaście sekund (strona pokaże komunikat).
+3. Otwórz http://localhost:8080. Adres API dla frontendu ustawia `frontend/js/config.js`.
 
 Jeśli pobranie się nie uda, API zwraca ostatnie poprawne dane (albo status `error`), a powód jest w polu `error`.
 
