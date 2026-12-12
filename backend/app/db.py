@@ -102,8 +102,28 @@ def count_reports(path: str | None = None) -> int:
         return conn.execute("SELECT COUNT(*) FROM reports").fetchone()[0]
 
 
+def get_report(report_id: int, path: str | None = None) -> dict | None:
+    """return one public report without its email address"""
+    with closing(_connect(path)) as conn:
+        row = conn.execute(
+            "SELECT id, group_name, lesson_date, subject, message, created_at "
+            "FROM reports WHERE id = ?",
+            (report_id,),
+        ).fetchone()
+    if row is None:
+        return None
+    return {
+        "id": row["id"],
+        "group": row["group_name"],
+        "lesson_date": row["lesson_date"],
+        "subject": row["subject"],
+        "message": row["message"],
+        "created_at": row["created_at"],
+    }
+
+
 def list_reports(limit: int, offset: int, path: str | None = None) -> tuple[list[dict], int]:
-    """Return a page of reports and the total count, newest first, without email addresses."""
+    """return a page of reports and the total count, newest first, without email addresses"""
     with closing(_connect(path)) as conn:
         total = conn.execute("SELECT COUNT(*) FROM reports").fetchone()[0]
         rows = conn.execute(

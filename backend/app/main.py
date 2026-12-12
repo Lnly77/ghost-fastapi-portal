@@ -1,12 +1,12 @@
-"""FastAPI micro-backend for the schedule project. Swagger documentation: /docs."""
+"""fastAPI micro-backend for the schedule project. Swagger documentation: /docs"""
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Path, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import config, db, schedule_service
 from .schedule_fetcher import parse_schedule_id
-from .schemas import ReportIn, ReportOut, ReportPage, ScheduleOut
+from .schemas import ReportIn, ReportItem, ReportOut, ReportPage, ScheduleOut
 
 
 @asynccontextmanager
@@ -47,9 +47,18 @@ def list_reports(
     limit: int = Query(20, ge=1, le=100, description="Ile zgłoszeń zwrócić (1–100)"),
     offset: int = Query(0, ge=0, description="Ile zgłoszeń pominąć"),
 ) -> ReportPage:
-    """List reports with pagination, newest first. Email addresses are not returned."""
+    """list reports with pagination, newest first. Email addresses are not returned"""
     items, total = db.list_reports(limit, offset)
     return ReportPage(items=items, total=total, limit=limit, offset=offset)
+
+
+@app.get("/api/v1/reports/{report_id}", response_model=ReportItem, tags=["reports"])
+def get_report(report_id: int = Path(..., ge=1)) -> ReportItem:
+    """return one public report without its email address"""
+    report = db.get_report(report_id)
+    if report is None:
+        raise HTTPException(status_code=404, detail="Zgłoszenie nie zostało znalezione.")
+    return ReportItem(**report)
 
 
 @app.get("/api/v1/schedule", response_model=ScheduleOut, tags=["schedule"])
