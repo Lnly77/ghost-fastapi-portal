@@ -10,10 +10,10 @@ def client(tmp_path, monkeypatch):
 
     schedule_service.fetch_limiter.reset()
     schedule_service._inflight.clear()
-    monkeypatch.setattr(schedule_service, "request_refresh", lambda schedule_id: True)  # No real downloads.
+    monkeypatch.setattr(schedule_service, "request_refresh", lambda schedule_id: True)  # no real downloads
     from app.main import app
 
-    with TestClient(app) as c:   # The context manager runs the lifespan (init_db).
+    with TestClient(app) as c:   # the context manager runs the lifespan (init_db)
         yield c
 
 
@@ -41,13 +41,41 @@ def test_empty_email_is_accepted_as_none(client):
     assert r.status_code == 201
 
 
+def test_get_report_returns_report_without_email(client):
+    created = client.post("/api/v1/reports", json={**VALID, "email": "student@example.com"})
+    report_id = created.json()["id"]
+
+    response = client.get(f"/api/v1/reports/{report_id}")
+    assert response.status_code == 200
+    assert response.json() == {
+        "id": report_id,
+        "group": VALID["group"],
+        "lesson_date": VALID["lesson_date"],
+        "subject": VALID["subject"],
+        "message": VALID["message"],
+        "created_at": created.json()["created_at"],
+    }
+    assert "email" not in response.json()
+
+
+def test_get_unknown_report_returns_404(client):
+    response = client.get("/api/v1/reports/999")
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Zgłoszenie nie zostało znalezione."}
+
+
+@pytest.mark.parametrize("report_id", ["0", "-1"])
+def test_get_report_rejects_non_positive_id(client, report_id):
+    assert client.get(f"/api/v1/reports/{report_id}").status_code == 422
+
+
 @pytest.mark.parametrize(
     "patch",
     [
-        {"message": "krótko"},                 # Fewer than 10 characters
-        {"lesson_date": "07-12-2026"},         # Invalid date format
-        {"email": "nie-email"},                # Invalid email address
-        {"group": " "},                        # Whitespace only
+        {"message": "krótko"},                 # fewer than 10 characters
+        {"lesson_date": "07-12-2026"},         # invalid date format
+        {"email": "nie-email"},                # invalid email address
+        {"group": " "},                        # whitespace only
     ],
 )
 def test_validation_errors(client, patch):
@@ -126,7 +154,7 @@ def test_schedule_returns_cached_lessons_per_schedule(client):
     assert [item["subject"] for item in only["items"]] == ["Bazy"]
 
     other = client.get("/api/v1/schedule", params={"schedule": "1197"}).json()
-    assert other["items"] == []        # Another schedule does not see these lessons.
+    assert other["items"] == []        # another schedule does not see these lessons
 
 
 def test_schedule_rate_limit_returns_429(client, monkeypatch):
@@ -135,6 +163,27 @@ def test_schedule_rate_limit_returns_429(client, monkeypatch):
     assert client.get("/api/v1/schedule", params={"schedule": "2"}).status_code == 429
 
 
-@pytest.mark.parametrize("params", [{"days": 0}, {"days": 121}])
+@pytest.mark.parametrize("params", [{"days": 0}, {"days": 401}, {"past_days": -1}, {"past_days": 401}])
 def test_schedule_bad_days(client, params):
     assert client.get("/api/v1/schedule", params={"schedule": "1", **params}).status_code == 422
+
+
+def test_schedule_past_days_and_refresh_flag(client):
+    from datetime import timedelta
+
+    from app import db, schedule_service
+
+    today = schedule_service.local_today()
+    now = schedule_service._iso(schedule_service._now())
+    rows = [
+        {"date": (today - timedelta(days=5)).isoformat(), "time_from": "08:00", "time_to": "09:00", "group": "Cw1S", "subject": "Past"},
+        {"date": (today + timedelta(days=5)).isoformat(), "time_from": "08:00", "time_to": "09:00", "group": "Cw1S", "subject": "Future"},
+    ]
+    db.replace_lessons(1196, rows, now)
+
+    only_future = client.get("/api/v1/schedule", params={"schedule": "1196"}).json()
+    assert [item["subject"] for item in only_future["items"]] == ["Future"]
+
+    both = client.get("/api/v1/schedule", params={"schedule": "1196", "days": 400, "past_days": 400, "refresh": "true"}).json()
+    assert [item["subject"] for item in both["items"]] == ["Past", "Future"]
+    assert both["refreshing"] is False

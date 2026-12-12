@@ -19,6 +19,23 @@ def test_insert_and_count(tmp_path):
     assert db.count_reports(path) == 1
 
 
+def test_get_report_returns_public_fields_only(tmp_path):
+    path = str(tmp_path / "t.db")
+    db.init_db(path)
+    report_id, created_at = db.insert_report(_row(1), path)
+
+    report = db.get_report(report_id, path)
+    assert report == {
+        "id": report_id,
+        "group": "Cw1S",
+        "lesson_date": "2026-12-07",
+        "subject": "Przedmiot 1",
+        "message": "Opis błędu w planie.",
+        "created_at": created_at,
+    }
+    assert db.get_report(report_id + 1, path) is None
+
+
 def test_sql_injection_is_stored_as_plain_text(tmp_path):
     path = str(tmp_path / "t.db")
     db.init_db(path)
