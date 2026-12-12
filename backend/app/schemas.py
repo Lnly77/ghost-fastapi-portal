@@ -1,4 +1,4 @@
-"""Pydantic models for validating schedule error report form data."""
+"""pydantic models for validating schedule error report form data"""
 from datetime import date
 from typing import Literal, Optional
 
@@ -22,7 +22,7 @@ class ReportIn(BaseModel):
     @field_validator("email", mode="before")
     @classmethod
     def empty_email_to_none(cls, v):
-        # Treat an empty form value as no email address.
+        # treat an empty form value as no email address
         if isinstance(v, str) and not v.strip():
             return None
         return v
@@ -35,7 +35,7 @@ class ReportOut(BaseModel):
 
 
 class ReportItem(BaseModel):
-    """A public report entry without an email address."""
+    """a public report entry without an email address"""
     id: int
     group: str
     lesson_date: date
@@ -52,8 +52,8 @@ class ReportPage(BaseModel):
 
 
 class LessonOut(BaseModel):
-    date: str          # ISO date, e.g. 2026-12-07
-    time_from: str     # HH:MM
+    date: str          # iso date, e.g. 2026-12-07
+    time_from: str     # hh:mm
     time_to: str
     duration: str
     group: str
@@ -66,7 +66,8 @@ class LessonOut(BaseModel):
 class ScheduleOut(BaseModel):
     schedule_id: int
     items: list[LessonOut]
-    groups: list[str]                  # All known groups, for the group picker
-    updated_at: Optional[str] = None   # Last successful refresh (UTC, ISO)
+    groups: list[str]                  # all known groups, for the group picker
+    updated_at: Optional[str] = None   # last successful refresh (UTC, ISO)
     status: Literal["ready", "loading", "error"]
-    error: Optional[str] = None        # Last refresh error, if any
+    refreshing: bool = False           # a new download is running right now
+    error: Optional[str] = None        # last refresh error, if any

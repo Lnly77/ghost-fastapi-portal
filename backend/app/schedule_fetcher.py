@@ -1,4 +1,4 @@
-"""Download the schedule CSV from harmonogramy.ideis.pl."""
+"""download the schedule CSV from harmonogramy.ideis.pl"""
 import html as html_lib
 import logging
 import re
@@ -17,11 +17,11 @@ HTTP_TIMEOUT = 25
 
 
 class FetchError(Exception):
-    """The schedule could not be downloaded."""
+    """the schedule could not be downloaded"""
 
 
 class ScheduleNotFound(FetchError):
-    """The site says this schedule does not exist (no point in retrying with a browser)."""
+    """the site says this schedule does not exist (no point in retrying with a browser)"""
 
 
 _LINK_RE = re.compile(r"^(?:https?://)?harmonogramy\.ideis\.pl/\S*?([0-9]+)/?(?:[?#]\S*)?$", re.I | re.A)
@@ -29,7 +29,7 @@ MAX_ID_DIGITS = 10
 
 
 def parse_schedule_id(text: str) -> int | None:
-    """Accept a bare numeric id or a link on harmonogramy.ideis.pl; anything else gives None."""
+    """accept a bare numeric id or a link on harmonogramy.ideis.pl; anything else gives None"""
     text = text.strip()
     if re.fullmatch(r"[0-9]+", text):
         digits = text
@@ -44,13 +44,13 @@ def page_url(schedule_id: int) -> str:
 
 
 def csv_url(schedule_id: int) -> str:
-    # The dates are ignored by the server; the real period lives in a cookie.
+    # the dates are ignored by the server; the real period lives in a cookie
     stamp = quote(date.today().strftime("%m/%d/%Y 00:00:00"), safe="")
     return f"{BASE_URL}/Plany/WydrukTokuCsv/{schedule_id}?dO={stamp}&dD={stamp}"
 
 
 def radio_values(page_html: str) -> dict[str, str | None]:
-    """Return {'RadioList_Termin0': value, ...} for the period radio buttons."""
+    """return {'RadioList_Termin0': value, ...} for the period radio buttons"""
     found: dict[str, str | None] = {}
     for tag in re.findall(r"<input[^>]*>", page_html, flags=re.I):
         id_match = re.search(r"\bid=[\"'](RadioList_Termin\d)[\"']", tag, flags=re.I)
@@ -62,7 +62,7 @@ def radio_values(page_html: str) -> dict[str, str | None]:
 
 
 def fetch_plain(schedule_id: int, period: str = "semester") -> str:
-    """Plain HTTP: open the page, set the period cookie by hand, request the CSV."""
+    """plain HTTP: open the page, set the period cookie by hand, request the CSV"""
     import requests
 
     radio_id = f"RadioList_Termin{PERIODS[period]}"
@@ -82,7 +82,7 @@ def fetch_plain(schedule_id: int, period: str = "semester") -> str:
         if value is None:
             raise FetchError(f"{radio_id} not found in the page")
 
-        # Assumption: the server reads the period from this cookie.
+        # assumption: the server reads the period from this cookie
         session.cookies.set("RadioList_TerminT", value, domain=HOST, path="/")
         resp = session.get(
             csv_url(schedule_id),
@@ -116,7 +116,7 @@ _SELECT_PERIOD_JS = """
 
 
 def fetch_browser(schedule_id: int, period: str = "semester", headless: bool = True) -> str:
-    """Headless Chromium: pick the period and press search, then download the CSV."""
+    """headless Chromium: pick the period and press search, then download the CSV"""
     try:
         from playwright.sync_api import TimeoutError as PlaywrightTimeout
         from playwright.sync_api import sync_playwright
@@ -145,7 +145,7 @@ def fetch_browser(schedule_id: int, period: str = "semester", headless: bool = T
             try:
                 page.wait_for_load_state("networkidle", timeout=10_000)
             except PlaywrightTimeout:
-                pass  # The callback may finish without a clean idle state.
+                pass  # the callback may finish without a clean idle state
             page.wait_for_timeout(500)
 
             resp = context.request.get(
@@ -164,7 +164,7 @@ def fetch_browser(schedule_id: int, period: str = "semester", headless: bool = T
 
 
 def fetch_csv(schedule_id: int, period: str = "semester", method: str = "auto") -> str:
-    """Download the CSV. 'auto' tries plain HTTP first and falls back to the browser."""
+    """download the CSV, using a browser for semester schedules"""
     if period not in PERIODS:
         raise ValueError(f"Unknown period: {period}")
     if method == "plain":
@@ -173,6 +173,12 @@ def fetch_csv(schedule_id: int, period: str = "semester", method: str = "auto") 
         return fetch_browser(schedule_id, period)
     if method != "auto":
         raise ValueError(f"Unknown method: {method}")
+
+    if period == "semester":
+        text = fetch_browser(schedule_id, period)
+        if not parse(text):
+            raise FetchError("Browser returned no lessons for the semester schedule")
+        return text
 
     try:
         text = fetch_plain(schedule_id, period)

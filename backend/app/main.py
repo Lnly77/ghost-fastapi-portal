@@ -57,7 +57,9 @@ def get_schedule(
     request: Request,
     schedule: str = Query(..., max_length=200, description="Schedule number or link from harmonogramy.ideis.pl"),
     group: str | None = Query(None, max_length=100, description="Group name (substring match)"),
-    days: int = Query(14, ge=1, le=120, description="Days ahead, starting today"),
+    days: int = Query(14, ge=1, le=400, description="Days ahead, starting today"),
+    past_days: int = Query(0, ge=0, le=400, description="Days back, to include past lessons"),
+    refresh: bool = Query(False, description="Ask for a new download (only if the data is a few minutes old)"),
 ) -> dict:
     """Schedule for the next days. Status: ready, loading (being downloaded) or error."""
     schedule_id = parse_schedule_id(schedule)
@@ -65,10 +67,10 @@ def get_schedule(
         raise HTTPException(status_code=422, detail="Nieprawidłowy numer lub link do planu.")
     client = request.client.host if request.client else "unknown"
     try:
-        schedule_service.prepare_request(schedule_id, client)
+        schedule_service.prepare_request(schedule_id, client, force=refresh)
     except schedule_service.RateLimited:
         raise HTTPException(
             status_code=429,
             detail="Zbyt wiele nowych planów z tego adresu. Spróbuj ponownie później.",
         )
-    return schedule_service.read_schedule(schedule_id, group, days)
+    return schedule_service.read_schedule(schedule_id, group, days, past_days)

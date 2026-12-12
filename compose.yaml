@@ -1,5 +1,5 @@
-# Ghost headless CMS and Python API services.
-# Caddy reverse proxy and frontend are configured separately.
+# services for the Ghost headless CMS and Python API
+# the Caddy reverse proxy and frontend are configured separately
 services:
   ghost:
     image: ghost:5-alpine
@@ -8,7 +8,7 @@ services:
       - "2368:2368"
     environment:
       url: http://localhost:2368
-      NODE_ENV: development          # SQLite runs in development mode.
+      NODE_ENV: development          # the SQLite database runs in development mode
       database__client: sqlite3
       database__connection__filename: /var/lib/ghost/content/data/ghost.db
     volumes:

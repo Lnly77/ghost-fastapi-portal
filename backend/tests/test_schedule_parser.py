@@ -13,7 +13,7 @@ def test_parses_cp1250_sample():
     assert first.date == date(2026, 11, 9)
     assert (first.time_from, first.time_to) == (time(8, 0), time(9, 30))
     assert first.room == "B-101"
-    assert second.time_from == time(9, 45)            # Hour without a leading zero
-    assert "wykład" in second.subject                 # Polish characters decoded from windows-1250
+    assert second.time_from == time(9, 45)            # hour without a leading zero
+    assert "wykład" in second.subject                 # polish characters decoded from windows-1250
     assert second.group_tokens == ["Infor. 1st 3sem Cw1S", "Infor. 1st 3sem Cw2S"]
     assert third.date == date(2026, 11, 10)

@@ -1,4 +1,4 @@
-"""Background loop that keeps the cached schedule fresh."""
+"""background loop that keeps the cached schedule fresh"""
 import asyncio
 
 from . import config, schedule_service

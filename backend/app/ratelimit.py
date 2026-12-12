@@ -1,4 +1,4 @@
-"""Tiny in-memory rate limiter (sliding window per key)."""
+"""tiny in-memory rate limiter (sliding window per key)"""
 import threading
 import time
 
@@ -18,7 +18,7 @@ class RateLimiter:
                 return False
             hits.append(now)
             self._hits[key] = hits
-            if len(self._hits) > 10_000:   # Drop keys that have gone quiet.
+            if len(self._hits) > 10_000:   # drop keys that have gone quiet
                 self._hits = {k: v for k, v in self._hits.items() if v and now - v[-1] < self.window}
             return True
 

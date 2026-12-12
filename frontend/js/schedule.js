@@ -43,7 +43,7 @@ function store(key, value) {
   try { localStorage.setItem(key, value); } catch (e) { /* storage unavailable */ }
 }
 
-// Keep the plan and group in the address so the page can be shared as a link.
+// keep the plan and group in the address so the page can be shared as a link
 function syncAddress(plan, group) {
   try {
     const page = new URL(window.location.href);
@@ -128,7 +128,7 @@ async function loadSchedule(ui, attempt) {
   } catch (err) {
     result = { status: 0, detail: "" };
   }
-  if (seq !== ui.seq) return;   // A newer request replaced this one.
+  if (seq !== ui.seq) return;   // a newer request replaced this one
 
   if (!result.data) {
     ui.days.replaceChildren();
@@ -145,7 +145,7 @@ async function loadSchedule(ui, attempt) {
     fillGroups(ui.select, data.groups, ui.group);
   }
   if (ui.group && data.groups.length && !data.groups.includes(ui.group)) {
-    ui.group = "";   // The remembered group does not exist in this plan.
+    ui.group = "";   // the remembered group does not exist in this plan
     syncAddress(ui.plan, "");
     loadSchedule(ui, 0);
     return;
@@ -195,7 +195,7 @@ function init() {
 
   const reload = () => {
     const plan = planInput.value.trim();
-    if (plan !== ui.plan) {      // Another plan has other groups.
+    if (plan !== ui.plan) {      // another plan has other groups
       ui.plan = plan;
       ui.group = "";
       ui.groupsKey = null;

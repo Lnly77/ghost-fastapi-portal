@@ -4,9 +4,10 @@ Projekt zaliczeniowy (Ścieżka A, Projekt 09) z przedmiotu *Tworzenie stron WWW
 
 ## Opis
 
-Serwis internetowy z planem zajęć dla studentów: czytelny widok najbliższych dwóch tygodni,
-aktualności redagowane w Ghost CMS oraz formularz „Zgłoś błąd w planie”, obsługiwany przez
-niezależne API w Pythonie (FastAPI) z zapisem do SQLite.
+Serwis internetowy z planem zajęć dla studentów: widok tygodnia, najbliższe zajęcia z odliczaniem,
+statystyki godzin nauki, znaczniki egzaminów i kolokwiów, wykrywanie zmian w planie, aktualności
+redagowane w Ghost CMS oraz formularz „Zgłoś błąd w planie”, obsługiwany przez niezależne API
+w Pythonie (FastAPI) z zapisem do SQLite.
 
 ## Architektura
 
@@ -16,7 +17,7 @@ przeglądarka ──> frontend (HTML/CSS/JS)
                    ├── plan       ──> FastAPI GET /api/v1/schedule
                    └── formularz  ──> FastAPI /api/v1/... (kontener `api`, SQLite)
 
-harmonogram uczelni ──(cyklicznie: HTTP lub Playwright)──> FastAPI ──> SQLite (cache planu)
+harmonogram uczelni ──(Playwright: pełny semestr)──> FastAPI ──> SQLite (cache planu)
 ```
 
 ## Technologie
@@ -24,7 +25,7 @@ harmonogram uczelni ──(cyklicznie: HTTP lub Playwright)──> FastAPI ─�
 - Ghost 5 (headless CMS, Content API), kontener Docker/Podman
 - Python 3.12, FastAPI, Pydantic v2, SQLite
 - requests + Playwright (headless Chromium) – pobieranie planu zajęć z harmonogramu uczelni
-- Frontend: HTML5 + CSS (Grid/Flexbox, motyw jasny/ciemny), JavaScript (fetch)
+- Frontend: HTML5 + CSS (Grid/Flexbox, animacje CSS, jasny motyw z pomarańczowym akcentem), JavaScript (moduły ES, bez frameworków)
 - docker compose (`compose.yaml`)
 
 ## Uruchomienie lokalne
@@ -67,7 +68,7 @@ python3 -m http.server 8080 --directory frontend
 Zatrzymanie: `docker compose down` (dane zostają w wolumenach; `docker compose down -v` je usuwa).
 Na Windows zamknij też okno terminala frontendu (`Ctrl+C`).
 
-## Testy backendu
+## Testy
 
 ```bash
 cd backend
@@ -75,14 +76,53 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
+Frontend (Node.js 20 lub nowszy, bez instalowania pakietów):
+
+```bash
+cd frontend
+node --test
+```
+
+Testy frontendu obejmują logikę (okresy, typy zajęć, podgrupy, znaczniki, zmiany w planie, statystyki,
+parser CSV) oraz podstawowe scenariusze interfejsu uruchamiane na uproszczonym modelu DOM.
+
 ## Plan zajęć na stronie
 
-Każdy odwiedzający wpisuje na stronie numer swojego planu (albo link z `harmonogramy.ideis.pl`),
-wybiera grupę i widzi zajęcia na dwa tygodnie do przodu. Numer i grupa są zapamiętywane w przeglądarce
-i dodawane do adresu strony (`?plan=...&group=...`), więc stronę można udostępnić jako link.
+Każdy odwiedzający wpisuje na stronie numer swojego planu (albo link z `harmonogramy.ideis.pl`) albo
+importuje własny plik CSV. Numer jest zapamiętywany w przeglądarce i dodawany do adresu strony
+(`?plan=...`), więc stronę można udostępnić jako link.
 
-Backend (`GET /api/v1/schedule?schedule=...&group=...&days=14`) pobiera plan z harmonogramu uczelni
-w tle (zwykłe HTTP, a w razie potrzeby Playwright), zapisuje go w SQLite i serwuje z pamięci podręcznej.
+Funkcje strony:
+
+- **Okresy:** Dzisiaj, Tydzień, Najbliższe, Semestr (przełącznik z płynnym suwakiem).
+- **Tydzień:** siatka godzinowa z kolumnami dni, linia „teraz”, zajęcia nakładające się układają się obok siebie;
+  na telefonie pasek dni tygodnia i lista wybranego dnia. Semestr to akordeon tygodni.
+- **Następne zajęcia:** karta z odliczaniem („za 10 min”), paskiem postępu i oznaczeniem „Trwa teraz”.
+- **Karta zajęć:** po rozwinięciu sala, typ, grupy, forma zaliczenia, uwagi i pełna data.
+- **Typy i kolory:** typ wynika z oznaczenia grupy (Cw, ANG, LAB, WykS, Warszt, inne) lub z tekstu
+  (egzamin, kolokwium); kolory można zmienić w ustawieniach.
+- **Podgrupy:** wybór podgrupy osobno dla każdego przedmiotu (akordeon, przycisk „Wyczyść wszystko”).
+- **Znaczniki:** egzamin, kolokwium lub własna notatka (do 40 znaków) przypisane do daty i przedmiotu,
+  także z wyprzedzeniem, z możliwością przeniesienia na inną datę tego samego przedmiotu; znaczniki z
+  przeszłości są usuwane automatycznie. Osobny ekran „Egzaminy i kolokwia”.
+- **Zmiany w planie:** porównanie nowego planu z ostatnio zatwierdzonym (nowe, odwołane, przeniesione,
+  zmiana godziny, sali, grupy, uwag lub formy zaliczenia), plakietka w nagłówku, przekreślone karty
+  odwołanych zajęć, lista zmian i przycisk „Oznacz jako widziane”.
+- **Godziny nauki:** wykres słupkowy (tydzień lub miesiąc) z podziałem na typy, przełącznik „Wliczaj wykłady”,
+  szczegóły po kliknięciu słupka. Liczone są rzeczywiste minuty.
+- **Udostępnianie:** plan wybranego dnia i lista ważnych dat jako obraz PNG albo tekst (Web Share API,
+  a bez niego pobranie pliku lub kopiowanie do schowka).
+- **Import CSV** i **pamięć podręczna offline:** ostatni plan jest zapisany w przeglądarce; podpis
+  „Zaktualizowano X min temu”, a bez internetu pokazywana jest zapisana wersja.
+- **Dostępność i ruch:** nawigacja klawiaturą, etykiety ARIA, wsparcie `prefers-reduced-motion`.
+
+Wszystkie dane użytkownika (plan, znaczniki, podgrupy, kolory) są zapisane tylko w przeglądarce
+(`localStorage`), serwer ich nie przechowuje.
+
+Backend (`GET /api/v1/schedule?schedule=...&days=400&past_days=400`) pobiera cały semestr z harmonogramu uczelni
+w tle przez Playwright, zapisuje go w SQLite i serwuje z pamięci podręcznej. Widoki dnia, tygodnia i semestru
+filtrują ten sam pełny zestaw, więc zmiana okresu nie uruchamia kolejnego pobrania.
+Przycisk „Odśwież i synchronizuj” wysyła `refresh=true` (plan musi mieć co najmniej kilka minut).
 Pierwsze pobranie nowego planu trwa kilkanaście sekund, strona pokazuje wtedy komunikat.
 
 Zabezpieczenia, bo każdy może podać dowolny numer:
@@ -96,6 +136,9 @@ Zabezpieczenia, bo każdy może podać dowolny numer:
 W Windows uruchom `start-project.bat`; na innych platformach uruchom Compose i frontend zgodnie
 z instrukcją powyżej. Adres API dla frontendu ustawia `frontend/js/config.js`. Jeśli pobranie się
 nie uda, API zwraca ostatnie poprawne dane (albo status `error`), a powód jest w polu `error`.
+
+Czego nie ma: logowania przez Google i synchronizacji z Kalendarzem Google (wymagają kluczy OAuth
+i usług zewnętrznych).
 
 ## Pobieranie planu zajęć
 
@@ -112,19 +155,25 @@ Opcje: `--method auto|plain|browser` (domyślnie `auto`: najpierw zwykłe HTTP, 
 ## Struktura repozytorium
 
 ```
-compose.yaml          # Ghost + API
-.env.example          # wzór konfiguracji (prawdziwy .env nie jest w repozytorium)
-backend/              # FastAPI: app/main.py, schemas.py (Pydantic), db.py (SQLite),
-                      # schedule_fetcher.py / schedule_parser.py / schedule_service.py, testy
-frontend/             # strona: index.html, css/style.css
+compose.yaml          # ghost and API services
+.env.example          # configuration template; the real .env is not tracked
+backend/              # the FastAPI app, schemas, SQLite database, schedule fetcher and parser
+frontend/             # framework-free website
+  index.html          # page shell and SVG icon sprite
+  css/style.css       # styles and animations
+  js/lib/             # date, CSV, type, subgroup, period, mark, change and stats logic
+  js/ui/              # plan, stats, marks, settings, changes and sharing views
+  tests/               # logic and interface tests (node --test)
 ```
 
 ## Wersja online
 
-Brak. Projekt uruchamiany lokalnie w kontenerach, instrukcja powyżej (wymaganie A3).
+Brak. Projekt uruchamiany lokalnie w kontenerach, instrukcja powyżej.
 
 ## Źródła
 
-- Grafiki: brak (projekt używa czcionek systemowych i CSS).
+- Grafiki: brak (ikony to własne SVG, obrazy do udostępniania rysowane na canvas).
+- Czcionka: Inter (Google Fonts, licencja SIL OFL), z zapasowymi czcionkami systemowymi.
+- Układ i kolory wzorowane na makiecie z archiwum `web-schedule`.
 - Dokumentacja: Ghost Content API, FastAPI, Pydantic.
 - Dane planu w makiecie są przykładowe.

@@ -1,4 +1,4 @@
-"""Configuration loaded from environment variables when needed, making tests easier."""
+"""configuration loaded from environment variables when needed, making tests easier"""
 import os
 
 
@@ -23,7 +23,7 @@ def _int_env(name: str, default: int, minimum: int) -> int:
 
 
 def refresh_minutes() -> int:
-    """How long a downloaded schedule is considered fresh."""
+    """how long a downloaded schedule is considered fresh"""
     return _int_env("SCHEDULE_REFRESH_MINUTES", 60, 5)
 
 
@@ -32,7 +32,7 @@ def max_cached_schedules() -> int:
 
 
 def fetch_limit_per_hour() -> int:
-    """New downloads one client address may start per hour."""
+    """new downloads one client address may start per hour"""
     return _int_env("FETCH_LIMIT_PER_HOUR", 10, 1)
 
 

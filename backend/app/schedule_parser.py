@@ -1,5 +1,5 @@
-"""Python port of CsvScheduleParser.kt (same logic: windows-1250 / UTF-8,
-semicolon delimiter, "Data Zajec: YYYY.MM.DD ..." line, and times in columns 1-2)."""
+"""python port of CsvScheduleParser.kt (same logic: windows-1250 / UTF-8,
+semicolon delimiter, "Data Zajec: YYYY.MM.DD ..." line, and times in columns 1-2)"""
 from __future__ import annotations
 
 import csv
@@ -20,11 +20,11 @@ class Lesson:
     time_from: time
     time_to: time
     duration: str   # "1h00m" as in the CSV
-    group: str      # May contain multiple comma-separated groups
+    group: str      # may contain multiple comma-separated groups
     subject: str
     room: str
-    credit: str     # Assessment format from the CSV
-    notes: str      # Notes from the CSV
+    credit: str     # assessment format from the CSV
+    notes: str      # notes from the CSV
 
     @property
     def group_tokens(self) -> list[str]:
@@ -40,7 +40,7 @@ class Lesson:
 
 
 def decode_bytes(data: bytes) -> str:
-    """Try strict UTF-8 first, then windows-1250 / iso-8859-2."""
+    """try strict UTF-8 first, then windows-1250 / iso-8859-2"""
     if data[:3] == b"\xef\xbb\xbf":
         return data[3:].decode("utf-8")
     try:
@@ -84,7 +84,7 @@ def parse(csv_text: str) -> list[Lesson]:
         if not row or all(not _clean(c) for c in row):
             continue
 
-        # Lesson date line
+        # lesson date line
         m = DATE_LINE_RE.search(" ".join(row))
         if m:
             try:
@@ -93,7 +93,7 @@ def parse(csv_text: str) -> list[Lesson]:
                 current_date = None
             continue
 
-        # Lesson row: times in columns 1-2 (or 0-1 without a leading empty column)
+        # lesson row: times in columns 1-2 (or 0-1 without a leading empty column)
         data_start = -1
         if len(row) >= 3 and TIME_RE.match(_clean(row[1])) and TIME_RE.match(_clean(row[2])):
             data_start = 1

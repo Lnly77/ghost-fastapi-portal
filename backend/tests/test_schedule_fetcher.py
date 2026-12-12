@@ -36,19 +36,35 @@ def test_radio_values_any_attribute_order():
     assert fetcher.radio_values(page) == {"RadioList_Termin0": "a&b", "RadioList_Termin3": "2"}
 
 
-def test_auto_uses_plain_result_when_it_has_lessons():
+def test_auto_uses_plain_result_for_short_period_when_it_has_lessons():
     text = decode_bytes(SAMPLE.read_bytes())
     with patch.object(fetcher, "fetch_plain", return_value=text), \
          patch.object(fetcher, "fetch_browser") as browser:
-        assert fetcher.fetch_csv(1) == text
+        assert fetcher.fetch_csv(1, period="week") == text
     browser.assert_not_called()
+
+
+def test_auto_uses_browser_for_semester():
+    text = decode_bytes(SAMPLE.read_bytes())
+    with patch.object(fetcher, "fetch_plain") as plain, \
+         patch.object(fetcher, "fetch_browser", return_value=text) as browser:
+        assert fetcher.fetch_csv(1, period="semester") == text
+    browser.assert_called_once_with(1, "semester")
+    plain.assert_not_called()
+
+
+def test_auto_rejects_empty_browser_semester_result():
+    with patch.object(fetcher, "fetch_browser", return_value=""):
+        with pytest.raises(fetcher.FetchError, match="no lessons"):
+            fetcher.fetch_csv(1, period="semester")
 
 
 @pytest.mark.parametrize("plain", [{"side_effect": fetcher.FetchError("boom")}, {"return_value": ""}])
 def test_auto_falls_back_to_browser(plain):
+    text = decode_bytes(SAMPLE.read_bytes())
     with patch.object(fetcher, "fetch_plain", **plain), \
-         patch.object(fetcher, "fetch_browser", return_value="from-browser") as browser:
-        assert fetcher.fetch_csv(1) == "from-browser"
+         patch.object(fetcher, "fetch_browser", return_value=text) as browser:
+        assert fetcher.fetch_csv(1, period="week") == text
     browser.assert_called_once()
 
 

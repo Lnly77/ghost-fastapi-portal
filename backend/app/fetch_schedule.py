@@ -1,4 +1,4 @@
-"""Print a schedule: python -m app.fetch_schedule <link|id> [options]."""
+"""print a schedule: python -m app.fetch_schedule <link|id> [options]"""
 import argparse
 import logging
 import sys

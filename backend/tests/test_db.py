@@ -110,6 +110,7 @@ def test_schedule_meta_lifecycle(tmp_path):
     db.replace_lessons(7, [_lesson("2026-12-07", "08:00", "A")], later, path)
     meta = db.get_schedule_meta(7, path)
     assert meta["error"] == "" and meta["error_at"] is None and meta["updated_at"] == later
+    assert meta["coverage"] == "semester"
 
     db.touch_schedule(7, "2026-12-06T00:00:00+00:00", path)
     assert db.get_schedule_meta(7, path)["last_access"] == "2026-12-06T00:00:00+00:00"
@@ -146,3 +147,20 @@ def test_old_cache_layout_is_recreated(tmp_path):
     db.init_db(path)
     db.replace_lessons(1, [_lesson("2026-12-07", "08:00", "A")], NOW, path)
     assert db.count_lessons(1, path) == 1
+
+
+def test_existing_schedule_table_migrates_unknown_coverage(tmp_path):
+    import sqlite3
+
+    path = str(tmp_path / "legacy.db")
+    conn = sqlite3.connect(path)
+    conn.execute(
+        "CREATE TABLE schedules (schedule_id INTEGER PRIMARY KEY, updated_at TEXT, "
+        "error TEXT NOT NULL DEFAULT '', error_at TEXT, last_access TEXT NOT NULL)"
+    )
+    conn.execute("INSERT INTO schedules VALUES (7, ?, '', NULL, ?)", (NOW, NOW))
+    conn.commit()
+    conn.close()
+
+    db.init_db(path)
+    assert db.get_schedule_meta(7, path)["coverage"] == ""

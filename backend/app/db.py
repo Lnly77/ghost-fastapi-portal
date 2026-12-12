@@ -38,12 +38,13 @@ LESSONS_INDEX = (
     "CREATE INDEX IF NOT EXISTS idx_lessons_schedule_date ON lessons (schedule_id, lesson_date)"
 )
 
-# One row per schedule that someone has requested.
+# one row per schedule that someone has requested
 SCHEDULES_SCHEMA = """
 CREATE TABLE IF NOT EXISTS schedules (
     schedule_id  INTEGER PRIMARY KEY,
-    updated_at   TEXT,                       -- Last successful download
-    error        TEXT NOT NULL DEFAULT '',   -- Last failure, cleared on success
+    updated_at   TEXT,
+    coverage     TEXT NOT NULL DEFAULT '',
+    error        TEXT NOT NULL DEFAULT '',
     error_at     TEXT,
     last_access  TEXT NOT NULL
 )
@@ -71,6 +72,9 @@ def init_db(path: str | None = None) -> None:
         _drop_outdated_cache(conn)
         for statement in (SCHEMA, LESSONS_SCHEMA, LESSONS_INDEX, SCHEDULES_SCHEMA):
             conn.execute(statement)
+        columns = [row["name"] for row in conn.execute("PRAGMA table_info(schedules)")]
+        if "coverage" not in columns:
+            conn.execute("ALTER TABLE schedules ADD COLUMN coverage TEXT NOT NULL DEFAULT ''")
         conn.commit()
 
 
@@ -121,8 +125,14 @@ def list_reports(limit: int, offset: int, path: str | None = None) -> tuple[list
     return items, total
 
 
-def replace_lessons(schedule_id: int, lessons: list[dict], now: str, path: str | None = None) -> None:
-    """Replace the cached lessons of one schedule and mark the download as successful."""
+def replace_lessons(
+    schedule_id: int,
+    lessons: list[dict],
+    now: str,
+    path: str | None = None,
+    coverage: str = "semester",
+) -> None:
+    """replace the cached lessons of one schedule and mark the download as successful"""
     rows = [
         (
             schedule_id,
@@ -147,16 +157,16 @@ def replace_lessons(schedule_id: int, lessons: list[dict], now: str, path: str |
                 rows,
             )
             conn.execute(
-                "INSERT INTO schedules (schedule_id, updated_at, error, error_at, last_access) "
-                "VALUES (?, ?, '', NULL, ?) "
+                "INSERT INTO schedules (schedule_id, updated_at, coverage, error, error_at, last_access) "
+                "VALUES (?, ?, ?, '', NULL, ?) "
                 "ON CONFLICT(schedule_id) DO UPDATE SET updated_at = excluded.updated_at, "
-                "error = '', error_at = NULL",
-                (schedule_id, now, now),
+                "coverage = excluded.coverage, error = '', error_at = NULL",
+                (schedule_id, now, coverage, now),
             )
 
 
 def record_schedule_error(schedule_id: int, message: str, now: str, path: str | None = None) -> None:
-    """Remember a failed download; cached lessons stay untouched."""
+    """remember a failed download; cached lessons stay untouched"""
     with closing(_connect(path)) as conn:
         with conn:
             conn.execute(
@@ -181,14 +191,14 @@ def touch_schedule(schedule_id: int, now: str, path: str | None = None) -> None:
 def get_schedule_meta(schedule_id: int, path: str | None = None) -> dict | None:
     with closing(_connect(path)) as conn:
         row = conn.execute(
-            "SELECT updated_at, error, error_at, last_access FROM schedules WHERE schedule_id = ?",
+            "SELECT updated_at, coverage, error, error_at, last_access FROM schedules WHERE schedule_id = ?",
             (schedule_id,),
         ).fetchone()
     return dict(row) if row else None
 
 
 def prune_schedules(max_count: int, path: str | None = None) -> None:
-    """Keep only the most recently used schedules."""
+    """keep only the most recently used schedules"""
     with closing(_connect(path)) as conn:
         with conn:
             old = conn.execute(
