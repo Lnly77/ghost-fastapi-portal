@@ -74,6 +74,23 @@ test("plan from the address: week grid, today highlight, next lesson and cache",
   assert.equal(t.view.find(".changes-banner").length, 0);
 });
 
+test("manual refresh requests the same full schedule from day and week views", async () => {
+  const fetch = mockApi();
+  const t = await boot({ search: "?plan=1196", fetch });
+  t.app.init();
+  await tick();
+
+  for (const period of ["today", "week"]) {
+    t.app.setPeriod(period);
+    await t.app.sync({ force: true });
+    const url = new URL(fetch.calls[fetch.calls.length - 1]);
+    assert.equal(url.searchParams.get("days"), "400");
+    assert.equal(url.searchParams.get("past_days"), "400");
+    assert.equal(url.searchParams.get("refresh"), "true");
+    assert.equal(url.searchParams.has("period"), false);
+  }
+});
+
 test("periods: today list, upcoming day and the semester accordion", async () => {
   const t = await boot({ search: "?plan=1196" });
   t.app.init();

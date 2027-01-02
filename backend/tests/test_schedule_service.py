@@ -73,6 +73,12 @@ def test_refresh_schedule_stores_lessons(cache, lessons):
     assert db.get_schedule_meta(5)["coverage"] == "semester"
 
 
+def test_run_refresh_always_downloads_the_full_semester(cache):
+    with patch.object(service, "refresh_schedule", return_value=3) as refresh:
+        assert service.run_refresh(5)
+    refresh.assert_called_once_with(5, service.FULL_SCHEDULE_PERIOD, "auto")
+
+
 def test_refresh_without_lessons_is_an_error(cache):
     with patch.object(service, "load_schedule", return_value=[]), pytest.raises(schedule_fetcher.FetchError):
         service.refresh_schedule(5)

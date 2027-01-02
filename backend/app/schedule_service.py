@@ -13,6 +13,7 @@ from .schedule_parser import Lesson, parse
 log = logging.getLogger(__name__)
 
 MAX_SCHEDULE_ID = 2**31 - 1
+FULL_SCHEDULE_PERIOD = "semester"
 RETRY_COOLDOWN = timedelta(minutes=5)   # pause before downloading a failed schedule again
 FORCE_MIN_AGE = timedelta(minutes=5)    # a manual refresh needs data at least this old
 
@@ -65,7 +66,7 @@ def upcoming(
     return sorted(selected, key=lambda lesson: (lesson.date, lesson.time_from))
 
 
-def refresh_schedule(schedule_id: int, period: str = "semester", method: str = "auto") -> int:
+def refresh_schedule(schedule_id: int, period: str = FULL_SCHEDULE_PERIOD, method: str = "auto") -> int:
     """download one schedule and replace its cached lessons. Returns the lesson count"""
     lessons = load_schedule(schedule_id, period, method)
     if not lessons:
@@ -77,7 +78,7 @@ def refresh_schedule(schedule_id: int, period: str = "semester", method: str = "
 def run_refresh(schedule_id: int) -> bool:
     """refresh one schedule. On failure keep the old data and record the error"""
     try:
-        count = refresh_schedule(schedule_id, "semester", config.schedule_method())
+        count = refresh_schedule(schedule_id, FULL_SCHEDULE_PERIOD, config.schedule_method())
     except Exception as exc:  # noqa: BLE001  a failed download must never crash the worker
         log.warning("schedule %s refresh failed: %s", schedule_id, exc)
         db.record_schedule_error(schedule_id, str(exc)[:300], _iso(_now()))
@@ -120,7 +121,7 @@ def needs_refresh(schedule_id: int, now: datetime | None = None, force: bool = F
     now = now or _now()
     if meta["error_at"] and now - datetime.fromisoformat(meta["error_at"]) < RETRY_COOLDOWN:
         return False
-    if meta.get("coverage") != "semester":
+    if meta.get("coverage") != FULL_SCHEDULE_PERIOD:
         return True
     if meta["updated_at"] is None:
         return True
