@@ -12,7 +12,7 @@ log = logging.getLogger(__name__)
 BASE_URL = "https://harmonogramy.ideis.pl"
 PERIODS = {"today": 0, "week": 1, "upcoming": 2, "semester": 3}
 USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) ScheduleFetcher/1.0"
-HTTP_TIMEOUT = 25
+HTTP_TIMEOUT = 90
 
 
 class FetchError(Exception):
@@ -182,7 +182,9 @@ def fetch_browser(schedule_id: int, period: str = "semester", headless: bool = T
             page.wait_for_timeout(500)
 
             resp = context.request.get(
-                csv_url(schedule_id), headers={"Referer": page_url(schedule_id)}
+                csv_url(schedule_id),
+                headers={"Referer": page_url(schedule_id)},
+                timeout=HTTP_TIMEOUT * 1000,
             )
             content_type = resp.headers.get("content-type", "")
             body = resp.body()

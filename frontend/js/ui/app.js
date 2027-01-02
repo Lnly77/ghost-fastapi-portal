@@ -20,7 +20,7 @@ import { buildStats } from "./stats-view.js";
 const ROUTES = [["plan", "Plan", "calendar"], ["stats", "Statystyki", "chart"], ["marks", "Znaczniki", "flag"], ["news", "Aktualności", "news"], ["report", "Zgłoś błąd", "alert"]];
 const BUILDERS = { plan: buildPlan, stats: buildStats, marks: buildMarks, news: buildNews, report: buildReport };
 const POLL_MS = 3000;
-const MAX_POLLS = 20;
+const MAX_POLLS = 40;
 
 export function createApp(deps = {}) {
   const now = deps.now || (() => new Date());
