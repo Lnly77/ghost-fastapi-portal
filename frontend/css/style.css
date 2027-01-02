@@ -330,6 +330,9 @@ textarea.text-input, .report-form textarea { width: 100%; padding: .75rem 1rem; 
 .field.wide { grid-column: 1 / -1; }
 .field.actions { align-items: end; }
 .form-error { min-height: 1.2em; color: var(--danger); font-size: .88rem; }
+.report-status { grid-column: 1 / -1; margin: 0 0 .4rem; padding: .7rem 1rem; border-radius: 14px; background: var(--surface); }
+.report-status.success { color: var(--ok); }
+.report-status.error { color: var(--danger); }
 .counter { justify-self: end; font-size: .78rem; color: var(--muted); }
 .kind-row { display: flex; gap: .6rem; }
 .kind-btn { flex: 1; padding: .7rem; border: 1.5px solid var(--line); border-radius: 16px; background: #fff; font-weight: 700; }
@@ -339,6 +342,8 @@ textarea.text-input, .report-form textarea { width: 100%; padding: .75rem 1rem; 
 .move-row { display: flex; gap: .6rem; }
 .news-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1rem; }
 .news-grid h3 { margin-bottom: .4rem; }
+.news-date { display: block; margin: -.1rem 0 .45rem; color: var(--muted); font-size: .82rem; }
+.news-card h3 a { text-decoration-thickness: .08em; text-underline-offset: .15em; }
 
 /* ---------- sheets ---------- */
 .sheet-layer { position: fixed; inset: 0; z-index: 50; display: flex; align-items: flex-end; justify-content: center; }

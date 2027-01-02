@@ -32,14 +32,14 @@ function mockApi(items = LESSONS, extra = {}) {
   return fn;
 }
 
-function boot({ search = "", store = {}, fetch = mockApi(), hash = "", pickFile } = {}) {
+function boot({ search = "", store = {}, fetch = mockApi(), hash = "", pickFile, config = {} } = {}) {
   const document = createDocument();
   const storage = new Map(Object.entries(store).map(([k, v]) => [`sp.${k}`, JSON.stringify(v)]));
   globalThis.document = document;
   globalThis.localStorage = { getItem: (k) => (storage.has(k) ? storage.get(k) : null), setItem: (k, v) => storage.set(k, String(v)), removeItem: (k) => storage.delete(k) };
   globalThis.location = { search, hash, href: `http://x/${search}`, origin: "http://x" };
   globalThis.history = { replaceState() {} };
-  globalThis.APP_CONFIG = { apiBase: "http://api.test" };
+  globalThis.APP_CONFIG = { apiBase: "http://api.test", ghostUrl: "http://ghost.test", ghostContentApiKey: "", ...config };
   globalThis.requestAnimationFrame = (fn) => setTimeout(() => fn(Date.now()), 0);
   return import("../js/ui/app.js").then(({ createApp }) => {
     const app = createApp({ document, now: () => NOW, later, sleep: () => Promise.resolve(), fetch, noTimer: true, pickFile });
@@ -299,6 +299,68 @@ test("source can be changed in settings, bad input is rejected", async () => {
   assert.equal(t.stored("source").plan, "1196");
   assert.match(fetch.calls[0], /schedule=1196/);
   assert.ok(t.view.find(".wk-block").length >= 5);
+});
+
+test("news screen loads and safely renders posts from Ghost", async () => {
+  const calls = [];
+  const fetch = async (url) => {
+    calls.push(String(url));
+    return {
+      ok: true,
+      json: async () => ({
+        posts: [
+          { title: "Zmiana planu", excerpt: "Aktualizacja zajęć.", url: "https://ghost.test/zmiana/", published_at: "2026-12-07T10:00:00Z" },
+          { title: "<img src=x onerror=alert(1)>", excerpt: "Tekst", url: "javascript:alert(1)", published_at: "not-a-date" },
+        ],
+      }),
+    };
+  };
+  const t = await boot({ fetch, config: { ghostContentApiKey: "content-key" } });
+  t.app.init();
+  t.app.go("news");
+  await tick();
+  assert.match(calls[0], /^http:\/\/ghost\.test\/ghost\/api\/content\/posts\/\?key=content-key/);
+  assert.equal(t.view.find(".news-card").length, 2);
+  assert.equal(t.view.find(".news-card")[0].find("a")[0].getAttribute("href"), "https://ghost.test/zmiana/");
+  assert.equal(t.view.find(".news-card")[1].find("a").length, 0);
+  assert.match(t.view.text(), /<img src=x onerror=alert\(1\)>/);
+  assert.doesNotMatch(t.view.text(), /Pobieram aktualności/);
+});
+
+test("report form posts JSON and reports success or failure", async () => {
+  const requests = [];
+  let fail = false;
+  const fetch = async (url, options) => {
+    requests.push({ url: String(url), options });
+    return { ok: !fail, status: fail ? 422 : 201, json: async () => ({ id: 8, status: "received" }) };
+  };
+  const t = await boot({ fetch });
+  t.app.init();
+  t.app.go("report");
+  await tick(30);
+  const form = t.view.find(".report-form")[0];
+  const values = {
+    group: "Infor. 1st 3sem Cw1S",
+    lesson_date: "2026-12-07",
+    subject: "Tworzenie stron WWW",
+    email: "",
+    message: "Nieprawidłowa sala zajęć.",
+  };
+  for (const [name, value] of Object.entries(values)) form.querySelector(`[name="${name}"]`).value = value;
+  form.dispatch("submit");
+  await tick();
+  assert.equal(requests[0].url, "http://api.test/api/v1/reports");
+  assert.equal(requests[0].options.method, "POST");
+  assert.deepEqual(JSON.parse(requests[0].options.body), values);
+  assert.match(form.find(".report-status")[0].text(), /Zgłoszenie zostało wysłane/);
+  assert.equal(form.querySelector('[name="message"]').value, "");
+
+  fail = true;
+  for (const [name, value] of Object.entries(values)) form.querySelector(`[name="${name}"]`).value = value;
+  form.dispatch("submit");
+  await tick();
+  assert.match(form.find(".report-status")[0].text(), /HTTP 422/);
+  assert.equal(form.find("button")[0].disabled, false);
 });
 
 test("every screen builds and the navigation follows the route", async () => {

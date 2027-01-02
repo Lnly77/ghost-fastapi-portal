@@ -120,7 +120,8 @@ Wszystkie dane użytkownika (plan, znaczniki, podgrupy, kolory) są zapisane tyl
 (`localStorage`), serwer ich nie przechowuje.
 
 Backend (`GET /api/v1/schedule?schedule=...&days=400&past_days=400`) pobiera cały semestr z harmonogramu uczelni
-w tle przez Playwright, zapisuje go w SQLite i serwuje z pamięci podręcznej. Widoki dnia, tygodnia i semestru
+w tle przez HTTP z wyborem zakresu na stronie uczelni, a przy błędzie używa Playwright; zapisuje go w SQLite
+i serwuje z pamięci podręcznej. Widoki dnia, tygodnia i semestru
 filtrują ten sam pełny zestaw, więc zmiana okresu nie uruchamia kolejnego pobrania.
 Przycisk „Odśwież i synchronizuj” wysyła `refresh=true` (plan musi mieć co najmniej kilka minut).
 Pierwsze pobranie nowego planu trwa kilkanaście sekund, strona pokazuje wtedy komunikat.
@@ -136,6 +137,8 @@ Zabezpieczenia, bo każdy może podać dowolny numer:
 W Windows uruchom `start-project.bat`; na innych platformach uruchom Compose i frontend zgodnie
 z instrukcją powyżej. Adres API dla frontendu ustawia `frontend/js/config.js`. Jeśli pobranie się
 nie uda, API zwraca ostatnie poprawne dane (albo status `error`), a powód jest w polu `error`.
+Aktualności wymagają klucza Content API z Ghost Admin → Settings → Integrations; wpisz go w
+`ghostContentApiKey` w tym samym pliku. Jest to publiczny klucz odczytu, używany przez przeglądarkę.
 
 Czego nie ma: logowania przez Google i synchronizacji z Kalendarzem Google (wymagają kluczy OAuth
 i usług zewnętrznych).

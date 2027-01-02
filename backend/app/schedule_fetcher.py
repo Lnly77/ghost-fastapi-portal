@@ -10,7 +10,6 @@ from .schedule_parser import decode_bytes, parse
 log = logging.getLogger(__name__)
 
 BASE_URL = "https://harmonogramy.ideis.pl"
-HOST = "harmonogramy.ideis.pl"
 PERIODS = {"today": 0, "week": 1, "upcoming": 2, "semester": 3}
 USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) ScheduleFetcher/1.0"
 HTTP_TIMEOUT = 25
@@ -62,7 +61,7 @@ def radio_values(page_html: str) -> dict[str, str | None]:
 
 
 def fetch_plain(schedule_id: int, period: str = "semester") -> str:
-    """plain HTTP: open the page, set the period cookie by hand, request the CSV"""
+    """plain HTTP: select the site's date filter, then request the CSV"""
     import requests
 
     radio_id = f"RadioList_Termin{PERIODS[period]}"
@@ -82,8 +81,42 @@ def fetch_plain(schedule_id: int, period: str = "semester") -> str:
         if value is None:
             raise FetchError(f"{radio_id} not found in the page")
 
-        # assumption: the server reads the period from this cookie
-        session.cookies.set("RadioList_TerminT", value, domain=HOST, path="/")
+        try:
+            start, end, index = value.split("\\", 2)
+            start_parts = [int(part) for part in start.split(",")]
+            end_parts = [int(part) for part in end.split(",")]
+            if len(start_parts) != 3 or len(end_parts) != 3:
+                raise ValueError
+            start_date = date(*start_parts)
+            end_date = date(*end_parts)
+            filter_index = int(index)
+        except (TypeError, ValueError) as exc:
+            raise FetchError(f"Invalid date filter value for {radio_id}") from exc
+
+        filter_url = f"{BASE_URL}/Plany/PlanyTokowGridCustom/{schedule_id}"
+        filter_response = session.post(
+            filter_url,
+            data={
+                "DXCallbackName": "gridViewPlanyTokow",
+                "DXCallbackArgument": "",
+                "parametry": (
+                    f"{start_date.year}-{start_date.month}-{start_date.day};"
+                    f"{end_date.year}-{end_date.month}-{end_date.day};"
+                    f"{filter_index};{schedule_id}"
+                ),
+                "id": str(schedule_id),
+            },
+            headers={
+                "Referer": page_url(schedule_id),
+                "Origin": BASE_URL,
+                "X-Requested-With": "XMLHttpRequest",
+                "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+            },
+            timeout=HTTP_TIMEOUT,
+        )
+        if filter_response.status_code != 200:
+            raise FetchError(f"Schedule filter returned HTTP {filter_response.status_code}")
+
         resp = session.get(
             csv_url(schedule_id),
             headers={"Referer": page_url(schedule_id)},
@@ -164,7 +197,7 @@ def fetch_browser(schedule_id: int, period: str = "semester", headless: bool = T
 
 
 def fetch_csv(schedule_id: int, period: str = "semester", method: str = "auto") -> str:
-    """download the CSV, using a browser for semester schedules"""
+    """download the CSV, using a browser if the site's HTTP filter flow fails"""
     if period not in PERIODS:
         raise ValueError(f"Unknown period: {period}")
     if method == "plain":
@@ -173,12 +206,6 @@ def fetch_csv(schedule_id: int, period: str = "semester", method: str = "auto") 
         return fetch_browser(schedule_id, period)
     if method != "auto":
         raise ValueError(f"Unknown method: {method}")
-
-    if period == "semester":
-        text = fetch_browser(schedule_id, period)
-        if not parse(text):
-            raise FetchError("Browser returned no lessons for the semester schedule")
-        return text
 
     try:
         text = fetch_plain(schedule_id, period)
@@ -189,4 +216,7 @@ def fetch_csv(schedule_id: int, period: str = "semester", method: str = "auto") 
         raise
     except FetchError as exc:
         log.info("plain HTTP failed (%s), falling back to the browser", exc)
-    return fetch_browser(schedule_id, period)
+    text = fetch_browser(schedule_id, period)
+    if not parse(text):
+        raise FetchError("Browser returned no lessons for the schedule")
+    return text

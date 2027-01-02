@@ -1,5 +1,5 @@
 // application state, storage, data loading and screen switching
-import { fetchSchedule } from "../api.js";
+import { fetchNews, fetchSchedule, sendReport } from "../api.js";
 import { EMPTY_DIFF, diffSchedules, lessonKey } from "../lib/changes.js";
 import { decodeBytes, parseCsv } from "../lib/csv.js";
 import { addDays, endOf, iso, monthStart, startOf, weekStart } from "../lib/dates.js";
@@ -37,9 +37,10 @@ export function createApp(deps = {}) {
     raw: [], savedAt: 0, serverUpdated: null, seen: null,
     marks: load("marks", []), subgroups: {}, colors: load("colors", {}), includeLectures: load("lectures", true),
     weekAnchor: todayIso(), dayAnchor: todayIso(), statsRange: "week", statsAnchor: todayIso(), statsSelected: null,
-    message: null, refreshing: false,
+    message: null, refreshing: false, news: { status: "idle", posts: [], error: "" },
   };
   const app = { state, d: null, sheets: null, expanded: new Set() };
+  app.news = state.news;
   let current = null;
   let chrome = null;
   let pending = { grid: "cascade" };
@@ -146,6 +147,21 @@ export function createApp(deps = {}) {
     syncButtons.forEach((b) => b.setBusy && b.setBusy(false));
   }
   app.sync = sync;
+  app.submitReport = (payload) => sendReport(payload, deps.fetch);
+  app.loadNews = async () => {
+    if (state.news.status === "loading" || state.news.status === "ready") return;
+    state.news.status = "loading";
+    state.news.error = "";
+    if (state.route === "news") renderView();
+    try {
+      state.news.posts = await fetchNews(deps.fetch);
+      state.news.status = "ready";
+    } catch (error) {
+      state.news.status = "error";
+      state.news.error = error instanceof Error ? error.message : "Nie udało się pobrać aktualności.";
+    }
+    if (state.route === "news") renderView();
+  };
 
   // ---------- chrome: top bar and bottom navigation are built once
   function buildChrome() {
@@ -193,7 +209,7 @@ export function createApp(deps = {}) {
     pending = route === "plan" ? { grid: "cascade" } : {};
     if (doc.defaultView && doc.defaultView.location && doc.defaultView.location.hash !== `#${route}`) { try { doc.defaultView.location.hash = route; } catch (e) { /* no location */ } }
     chrome.update();
-    later(() => renderView(), 120);   // lets the nav glider finish first
+    later(() => { renderView(); if (route === "news") app.loadNews(); }, 120);   // lets the nav glider finish first
   };
 
   // ---------- plan view actions
@@ -319,6 +335,7 @@ export function createApp(deps = {}) {
 
     chrome = buildChrome();
     renderView();
+    if (state.route === "news") app.loadNews();
     nextFrame(() => doc.body && doc.body.classList.add("ready"));
     sync();
     if (!deps.noTimer) setInterval(app.tick, 30000);
